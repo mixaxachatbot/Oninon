@@ -22,9 +22,6 @@ jobs:
           - name: windows-x64
             os: windows-latest
             command: npm run dist:win
-          - name: macos
-            os: macos-latest
-            command: npm run dist:mac -- --arm64 && npm run dist:mac -- --x64
           - name: linux-x64
             os: ubuntu-latest
             command: npm run dist:linux
@@ -56,10 +53,36 @@ jobs:
           name: oninon-${{ matrix.name }}
           path: |
             release/*.exe
-            release/*.dmg
-            release/*.zip
             release/*.AppImage
             release/*.deb
+          if-no-files-found: error
+
+  macos:
+    name: Build (macos)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build installers
+        run: npm run dist:mac -- --arm64 && npm run dist:mac -- --x64
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: oninon-macos
+          path: |
+            release/*.dmg
+            release/*.zip
           if-no-files-found: error
 
   release:
@@ -73,7 +96,7 @@ jobs:
         id: version
         run: echo "tag=v$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
 
-      - name: Download all installers
+      - name: Download installers
         uses: actions/download-artifact@v4
         with:
           path: installers
@@ -87,9 +110,31 @@ jobs:
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
           fail_on_unmatched_files: true
-          files: |
-            installers/*.exe
-            installers/*.dmg
-            installers/*.zip
-            installers/*.AppImage
-            installers/*.deb
+          files: installers/*
+
+  release-macos:
+    name: Publish macOS files
+    needs: macos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: version
+        run: echo "tag=v$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Download macOS installers
+        uses: actions/download-artifact@v4
+        with:
+          name: oninon-macos
+          path: installers
+
+      - name: Add macOS files to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: oninon ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: installers/*
