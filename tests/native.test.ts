@@ -120,6 +120,22 @@ describe('Linux desktop detection', () => {
   });
 });
 
+describe('ChromeOS Linux container', () => {
+  it('detects Crostini from its marker files, environment and hostname', () => {
+    expect(
+      still.detectChromeOS({}, (file: string) => file === '/dev/.cros_milestone', 'penguin'),
+    ).toBe(true);
+    expect(
+      still.detectChromeOS({}, (file: string) => file === '/opt/google/cros-containers', 'linux'),
+    ).toBe(true);
+    expect(still.detectChromeOS({ CHROMEOS_RELEASE_NAME: 'Chrome OS' }, () => false, 'crostini')).toBe(
+      true,
+    );
+    expect(still.detectChromeOS({}, () => false, 'penguin')).toBe(true);
+    expect(still.detectChromeOS({}, () => false, 'my-laptop')).toBe(false);
+  });
+});
+
 describe('Linux wallpaper plans', () => {
   it('prefers gsettings on GNOME with an encoded file URI', () => {
     const plan = linux.buildLinuxPlan({

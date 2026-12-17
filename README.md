@@ -1,6 +1,6 @@
 # oninon
 
-oninon is an animated wallpaper maker and live desktop studio for **Windows 11, macOS and Linux**, built in the spirit of Wallpaper Engine. Start from a preset or your own image, tune every layer in the Studio, then set it as a live animated desktop or a crisp still wallpaper.
+oninon is an animated wallpaper maker and live desktop studio for **Windows 11, macOS, Linux and Chromebook**, built in the spirit of Wallpaper Engine. Start from a preset or your own image, tune every layer in the Studio, then set it as a live animated desktop or a crisp still wallpaper.
 
 ![oninon — Explore](docs/screenshots/explore.webp)
 
@@ -13,6 +13,7 @@ Installers are built by GitHub Actions on real Windows, macOS and Linux runners 
 - **Windows 11:** `oninon-<version>-win-x64.exe` — NSIS installer, plus a portable `.exe`.
 - **macOS:** `oninon-<version>-mac-arm64.dmg` / `.zip` for Apple Silicon, and `oninon-<version>-mac-x64.dmg` / `.zip` for Intel Macs.
 - **Linux:** `oninon-<version>-linux-x86_64.AppImage` (runs on most Linux distros) and `.deb` (amd64, for Ubuntu and Debian).
+- **Chromebook:** `oninon-<version>-chromebook-amd64.deb` for Intel and AMD Chromebooks, and `oninon-<version>-chromebook-arm64.deb` for ARM Chromebooks. See [Chromebook](#chromebook).
 
 You can also open the repository's **Actions** tab, run **Build desktop apps** yourself, and download the installers from the run's artifacts.
 
@@ -41,8 +42,28 @@ The first time oninon starts, it prints a short hello message in the terminal wh
 | **Windows 11** | PowerShell + `SystemParametersInfoW` (fill style) | Borderless window attached to Explorer's `WorkerW` desktop layer; re-attaches every 5 s if Explorer restarts |
 | **macOS** | `osascript` + System Events (`every desktop`) | Desktop-level window (`type: 'desktop'`) |
 | **Linux** | GNOME, KDE Plasma, Xfce, Cinnamon, MATE, LXQt, LXDE, Sway and Hyprland backends, with `feh` / `nitrogen` fallback | Desktop-level window (`type: 'desktop'`) |
+| **Chromebook** | ChromeOS owns the wallpaper: oninon saves a PNG in `Pictures/oninon` inside Linux files, then you pick it in **Settings → Wallpaper → Custom** | Not available on ChromeOS; the live scene plays only inside the oninon editor window |
 
 Live desktop covers the **primary display** and runs while oninon is open (you can minimize the window). On Windows and Linux, closing the editor stops the live wallpaper and exits; on macOS the live wallpaper continues while the app stays in the dock. If live mode cannot start, the app falls back to setting a still wallpaper and tells you why.
+
+## Chromebook
+
+Chromebooks run oninon in the built-in **Linux development environment** (Crostini). Linux apps cannot change the ChromeOS desktop wallpaper, so oninon saves a PNG for you to pick in ChromeOS.
+
+1. Turn on Linux: open **Settings → About ChromeOS → Developers → Linux development environment → Turn on**. Some school or work Chromebooks block this setting.
+2. Download the package for your processor from the [latest release](https://github.com/mixaxachatbot/backround-maker/releases):
+   - Intel or AMD Chromebook: `oninon-<version>-chromebook-amd64.deb`
+   - ARM Chromebook: `oninon-<version>-chromebook-arm64.deb`
+3. Open **Files**, move the `.deb` file into **Linux files**, then open **Terminal** and run the install command with your file name, for example:
+
+   ```bash
+   sudo apt install ./oninon-<version>-chromebook-amd64.deb
+   ```
+
+   On older ChromeOS versions you can also double-click the `.deb` in Files and choose install.
+4. Start **oninon** from the Launcher, in the Linux apps folder.
+
+To use a wallpaper on a Chromebook, choose **Set still wallpaper** or **Start live desktop** in oninon. The app saves a PNG in the `oninon` folder of your Pictures folder in **Linux files** and shows the path. Open **Settings → Wallpaper → Custom** in ChromeOS and pick that PNG. Live wallpapers cannot run on the ChromeOS desktop; the live scene plays in the oninon window, and **Export** saves a still PNG of the frame you want.
 
 ## Run from source
 
@@ -75,15 +96,17 @@ In browser preview (`dev:web`), the app uses the real renderer and local Indexed
 npm run dist:win     # Windows: NSIS installer + portable executable
 npm run dist:mac     # macOS: DMG + ZIP (uses build/entitlements.mac.plist)
 npm run dist:linux   # Linux: AppImage + .deb
+npm run dist:chromebook   # Chromebook: .deb (the architecture of the current machine)
 npm run dist         # whatever the current OS supports
 ```
 
-Artifacts are written to `release/`. The **Build desktop apps** GitHub Actions workflow runs these commands on GitHub's Windows, macOS and Linux runners. After the builds pass, the workflow creates or updates the GitHub Release for the version in `package.json` (tag `v<version>`) and attaches all installers to it. App icons are generated from the SVG mark by `npm run icons` into `build/icon.png`, `icon.ico`, `icon.icns` and `icon.svg`.
+Artifacts are written to `release/`. The **Build desktop apps** GitHub Actions workflow runs these commands on GitHub's Windows, macOS, Linux and ARM64 Linux runners. After the builds pass, the workflow creates or updates the GitHub Release for the version in `package.json` (tag `v<version>`) and attaches all installers to it. App icons are generated from the SVG mark by `npm run icons` into `build/icon.png`, `icon.ico`, `icon.icns` and `icon.svg`.
 
 ## Platform notes and permissions
 
 - **macOS:** the first still wallpaper asks for permission to control **System Events**. Allow oninon under **System Settings → Privacy & Security → Automation**. The app includes the `NSAppleEventsUsageDescription` message and automation entitlement for packaged builds. If access is denied, the error message points to that settings pane.
 - **Windows 11:** still wallpapers are set with the "Fill" style through `SystemParametersInfoW`. Live wallpapers use `koffi` to call Win32 APIs and attach the renderer window to the `WorkerW` layer; `koffi` is unpacked from the app archive so its native module loads in packaged builds.
+- **Chromebook:** oninon detects the ChromeOS Linux environment from `/dev/.cros_milestone`, `/opt/google/cros-containers` or the hostname `penguin`. It does not try to call Linux wallpaper tools there. Instead, **Set still wallpaper** and **Start live desktop** save a PNG in `Pictures/oninon` (inside **Linux files**) and show the path to pick in ChromeOS **Settings → Wallpaper → Custom**.
 - **Linux:** still wallpapers prefer the tools native to the detected desktop (for example `gsettings` on GNOME/Cinnamon/MATE, `plasma-apply-wallpaperimage` or `qdbus` on KDE Plasma, `xfconf-query` on Xfce, `swaymsg` on Sway, `hyprctl` / `swww` on Hyprland) and fall back to `feh` or `nitrogen`. Desktop detection uses `XDG_CURRENT_DESKTOP`, `DESKTOP_SESSION`, `GDMSESSION` and session variables. Live desktop placement on Linux depends on the desktop/compositor's handling of desktop-type windows; if the live window cannot open, a still wallpaper is set instead.
 - The editor blocks new windows, webviews and navigation away from the local app, denies permission requests, and validates PNG data before writing anything to disk.
 - Each applied wallpaper is saved as a fresh file under the app's `userData/wallpapers` folder (the newest 4 are kept) to avoid wallpaper caches.
@@ -110,13 +133,13 @@ src/
 tests/                  Vitest suites for presets, renderer, files, native scripts, live controller, main-process IPC and first launch
 build/                  App icons and macOS entitlements
 scripts/make-icons.mjs  Icon generator
-.github/workflows/      GitHub Actions build for Windows, macOS and Linux installers
+.github/workflows/      GitHub Actions build for Windows, macOS, Linux and Chromebook installers
 ```
 
 ## Tests
 
 ```bash
-npm test          # 74 tests: scenes, renderer, uploads, native scripts, live controller, main-process IPC and first-launch greeting
+npm test          # 76 tests: scenes, renderer, uploads, native scripts, live controller, main-process IPC and first-launch greeting
 npm run typecheck
 npm run build
 ```

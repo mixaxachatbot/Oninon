@@ -187,6 +187,20 @@ async function applyMac(filePath) {
   }
 }
 
+/**
+ * True inside the ChromeOS "Linux development environment" (Crostini). ChromeOS does not
+ * let Linux apps set the desktop wallpaper, so oninon saves a PNG there instead.
+ */
+function detectChromeOS(env = process.env, existsSync = fs.existsSync, hostname = os.hostname()) {
+  if (String(env.CHROMEOS_RELEASE_NAME || '').trim()) return true;
+  try {
+    if (existsSync('/dev/.cros_milestone') || existsSync('/opt/google/cros-containers')) return true;
+  } catch {
+    // Ignore filesystem errors and fall through to the hostname check.
+  }
+  return String(hostname || '').trim().toLowerCase() === 'penguin';
+}
+
 /* ------------------------------------------------------------------ */
 /* Linux                                                               */
 /* ------------------------------------------------------------------ */
@@ -293,7 +307,16 @@ async function applyStillWallpaper(filePath) {
   try {
     if (process.platform === 'win32') return await applyWindows(filePath);
     if (process.platform === 'darwin') return await applyMac(filePath);
-    if (process.platform === 'linux') return await applyLinux(filePath);
+    if (process.platform === 'linux') {
+      if (detectChromeOS()) {
+        return {
+          ok: false,
+          message:
+            'ChromeOS controls its own wallpaper. Save the image as a PNG in oninon and set it from Settings → Wallpaper.',
+        };
+      }
+      return await applyLinux(filePath);
+    }
     return { ok: false, message: `Setting a wallpaper is not supported on ${process.platform}.` };
   } catch (error) {
     return {
@@ -309,6 +332,7 @@ module.exports = {
   buildKdeScript: require('./linuxDesktop.cjs').buildKdeScript,
   buildMacScript,
   buildWindowsScript,
+  detectChromeOS,
   escapeAppleScript,
   escapePowerShellSingle,
   explainMacError,

@@ -605,6 +605,74 @@ describe('Electron main process wiring', () => {
     for (const file of remaining) expect(file).toMatch(/^wallpaper-\d+\.png$/);
   });
 
+  it('saves a PNG for ChromeOS instead of calling Linux wallpaper tools', async () => {
+    mainWindow.sent.length = 0;
+    process.env.CHROMEOS_RELEASE_NAME = 'Chrome OS';
+    const windowsBefore = MockBrowserWindow.instances.length;
+    try {
+      const stillResult = await invoke('wallpaper:apply', {
+        mode: 'still',
+        pngDataUrl,
+        name: 'Chromebook art',
+      });
+      expect(stillResult).toMatchObject({
+        ok: true,
+        mode: 'still',
+        method: 'chromeos-png',
+        fallback: false,
+      });
+      expect(stillResult.path).toBe(path.join(pictures, 'oninon', 'Chromebook art.png'));
+      expect(fs.readFileSync(stillResult.path).equals(png)).toBe(true);
+      expect(stillResult.message).toContain('ChromeOS controls the desktop wallpaper');
+      expect(stillResult.message).toContain('Settings → Wallpaper');
+      expect(await invoke('wallpaper:get-state')).toMatchObject({
+        live: false,
+        mode: 'still',
+        name: 'Chromebook art',
+        path: stillResult.path,
+      });
+
+      // Applying the same name again keeps the first file and adds a timestamp.
+      const second = await invoke('wallpaper:apply', {
+        mode: 'still',
+        pngDataUrl,
+        name: 'Chromebook art',
+      });
+      expect(second.path).not.toBe(stillResult.path);
+      expect(second.path).toMatch(/Chromebook art-\d+\.png$/);
+      expect(fs.existsSync(stillResult.path)).toBe(true);
+
+      const liveResult = await invoke('wallpaper:apply', {
+        mode: 'live',
+        pngDataUrl,
+        name: 'Live on Chromebook',
+        scene: {
+          id: 'scene-chromeos',
+          name: 'Live on Chromebook',
+          colors: ['#000000', '#111111', '#222222'],
+          effects: {},
+          image: null,
+        },
+      });
+      expect(liveResult).toMatchObject({
+        ok: true,
+        mode: 'still',
+        fallback: true,
+        method: 'chromeos-png',
+      });
+      expect(liveResult.message).toContain('cannot show live wallpapers');
+      expect(path.dirname(liveResult.path)).toBe(path.join(pictures, 'oninon'));
+      expect(MockBrowserWindow.instances).toHaveLength(windowsBefore);
+      await expect(invoke('wallpaper:get-state')).resolves.toMatchObject({
+        live: false,
+        mode: 'still',
+        name: 'Live on Chromebook',
+      });
+    } finally {
+      delete process.env.CHROMEOS_RELEASE_NAME;
+    }
+  });
+
   it('stops a live desktop and quits when the main window closes on Linux', async () => {
     const liveResult = await invoke('wallpaper:apply', {
       mode: 'live',

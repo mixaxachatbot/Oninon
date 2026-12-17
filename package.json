@@ -2,7 +2,7 @@
   "name": "oninon",
   "productName": "oninon",
   "version": "1.0.0",
-  "description": "Animated wallpaper maker and live desktop studio for Windows 11, macOS and Linux.",
+  "description": "Animated wallpaper maker and live desktop studio for Windows 11, macOS, Linux and Chromebook.",
   "homepage": "https://github.com/mixaxachatbot/backround-maker",
   "desktopName": "oninon.desktop",
   "main": "electron/main.cjs",
@@ -23,6 +23,7 @@
     "icons": "node scripts/make-icons.mjs",
     "dist": "npm run build && electron-builder --publish never",
     "dist:linux": "npm run build && electron-builder --linux --publish never",
+    "dist:chromebook": "npm run build && electron-builder --linux deb --publish never --config.artifactName='oninon-${version}-chromebook-${arch}.${ext}'",
     "dist:win": "npm run build && electron-builder --win --publish never",
     "dist:mac": "npm run build && electron-builder --mac --publish never"
   },
@@ -112,7 +113,7 @@
       "icon": "build/icon.png",
       "maintainer": "NIGHTY <nighty@users.noreply.github.com>",
       "synopsis": "Animated wallpaper maker and live desktop studio",
-      "description": "Create animated wallpapers from presets or your own images. Set them as live or still desktop backgrounds on Windows 11, macOS and Linux."
+      "description": "Create animated wallpapers from presets or your own images. Set them as live or still desktop backgrounds on Windows 11, macOS and Linux, and save ready-to-use wallpapers on a Chromebook."
     }
   },
   "allowScripts": {

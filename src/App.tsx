@@ -205,16 +205,16 @@ export function App() {
 
         if (result.ok) {
           const liveOn = result.mode === 'live';
+          const savedFile = result.method === 'browser-download' || result.method === 'chromeos-png';
           let title = liveOn ? 'Live desktop is on' : 'Wallpaper set';
           if (!liveOn && (!isDesktopApp || result.method === 'browser-download')) {
             title = 'Wallpaper downloaded';
+          } else if (!liveOn && result.method === 'chromeos-png') {
+            title = 'Wallpaper saved';
           } else if (!liveOn && result.fallback && isDesktopApp) {
             title = 'Still wallpaper set';
           }
-          const kind: ToastKind =
-            result.fallback || result.warning || title === 'Wallpaper downloaded'
-              ? 'info'
-              : 'success';
+          const kind: ToastKind = result.fallback || result.warning || savedFile ? 'info' : 'success';
           pushToast({ kind, title, detail: result.message });
         } else {
           pushToast({
@@ -267,9 +267,14 @@ export function App() {
         if (nextState) setWallpaperState(nextState);
         if (result.ok) {
           const downloaded = !isDesktopApp || result.method === 'browser-download';
+          const savedForChromebook = result.method === 'chromeos-png';
           pushToast({
-            kind: downloaded ? 'info' : 'success',
-            title: downloaded ? 'Wallpaper downloaded' : 'Still wallpaper set',
+            kind: downloaded || savedForChromebook ? 'info' : 'success',
+            title: downloaded
+              ? 'Wallpaper downloaded'
+              : savedForChromebook
+                ? 'Wallpaper saved'
+                : 'Still wallpaper set',
             detail: result.message,
           });
         } else {

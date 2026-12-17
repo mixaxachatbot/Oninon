@@ -5,7 +5,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const { pathToFileURL } = require('url');
-const { applyStillWallpaper, firstLine } = require('./native/still.cjs');
+const { applyStillWallpaper, detectChromeOS, firstLine } = require('./native/still.cjs');
 const { createLiveController } = require('./live.cjs');
 const { announceFirstLaunch } = require('./firstLaunch.cjs');
 
@@ -225,6 +225,37 @@ function bootstrap() {
     return filePath;
   }
 
+  function picturesDirectory() {
+    try {
+      return app.getPath('pictures');
+    } catch {
+      // Some Linux systems have no XDG pictures directory; fall back to the home folder.
+      return app.getPath('home');
+    }
+  }
+
+  function runningOnChromeOS() {
+    return process.platform === 'linux' && detectChromeOS();
+  }
+
+  // ChromeOS owns the desktop wallpaper. Save a visible PNG in Pictures/oninon instead,
+  // which the user can pick in ChromeOS Settings → Wallpaper → Custom.
+  async function saveChromeOsImage(pngDataUrl, name) {
+    const buffer = decodePngDataUrl(pngDataUrl);
+    const directory = path.join(picturesDirectory(), 'oninon');
+    await fsp.mkdir(directory, { recursive: true });
+    const base = exportFileName(`${name}.png`).replace(/\.png$/i, '');
+    let target = path.join(directory, `${base}.png`);
+    try {
+      await fsp.access(target);
+      target = path.join(directory, `${base}-${Date.now()}.png`);
+    } catch {
+      // No file with this name yet, so the plain name is free.
+    }
+    await fsp.writeFile(target, buffer);
+    return target;
+  }
+
   function exportFileName(input) {
     let base = path
       .basename(typeof input === 'string' && input.trim() ? input.trim() : 'wallpaper.png')
@@ -311,6 +342,43 @@ function bootstrap() {
             ? payload.name.trim()
             : 'Untitled wallpaper'
           ).slice(0, 80);
+
+        if (runningOnChromeOS()) {
+          const imagePath = await saveChromeOsImage(payload.pngDataUrl, name);
+          if (wallpaperState.live || (live && live.isActive())) {
+            await live.stop(false);
+          }
+          wallpaperState = {
+            live: false,
+            mode: 'still',
+            name,
+            path: imagePath,
+            appliedAt: Date.now(),
+          };
+          broadcastState();
+          if (mode === 'live') {
+            return {
+              ok: true,
+              mode: 'still',
+              fallback: true,
+              method: 'chromeos-png',
+              path: imagePath,
+              message:
+                `ChromeOS cannot show live wallpapers on its desktop. oninon saved a still PNG to ${imagePath}. ` +
+                'Open Settings → Wallpaper → Custom in ChromeOS and choose that file.',
+            };
+          }
+          return {
+            ok: true,
+            mode: 'still',
+            fallback: false,
+            method: 'chromeos-png',
+            path: imagePath,
+            message:
+              `ChromeOS controls the desktop wallpaper. oninon saved the PNG to ${imagePath}. ` +
+              'Open Settings → Wallpaper → Custom in ChromeOS and choose that file.',
+          };
+        }
 
         const filePath = await writeWallpaperFile(payload.pngDataUrl);
         const still = await applyStillWallpaper(filePath);
@@ -431,12 +499,7 @@ function bootstrap() {
       try {
         const buffer = decodePngDataUrl(payload && payload.pngDataUrl);
         const suggestedName = exportFileName(payload && payload.suggestedName);
-        let pictures = app.getPath('home');
-        try {
-          pictures = app.getPath('pictures');
-        } catch {
-          // Some Linux systems have no XDG pictures directory; fall back to the home folder.
-        }
+        const pictures = picturesDirectory();
         const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
         const result = await dialog.showSaveDialog(window, {
           title: 'Export wallpaper',
