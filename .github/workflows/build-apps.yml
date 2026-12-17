@@ -13,17 +13,23 @@ permissions:
 
 jobs:
   build:
-    name: Build (${{ matrix.os }})
+    name: Build (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
+          - name: windows-x64
+            os: windows-latest
             command: npm run dist:win
-          - os: macos-latest
-            command: npm run dist:mac
-          - os: ubuntu-latest
+          - name: macos-arm64
+            os: macos-latest
+            command: npm run dist:mac -- --arm64
+          - name: macos-x64
+            os: macos-latest
+            command: npm run dist:mac -- --x64
+          - name: linux-x64
+            os: ubuntu-latest
             command: npm run dist:linux
     steps:
       - uses: actions/checkout@v4
@@ -44,7 +50,7 @@ jobs:
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: oninon-${{ matrix.os }}
+          name: oninon-${{ matrix.name }}
           path: |
             release/*.exe
             release/*.dmg
@@ -53,13 +59,34 @@ jobs:
             release/*.deb
           if-no-files-found: error
 
-      - name: Attach files to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version
+        id: version
+        run: echo "tag=v$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Download all installers
+        uses: actions/download-artifact@v4
+        with:
+          path: installers
+          merge-multiple: true
+
+      - name: Create or update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: oninon ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
           files: |
-            release/*.exe
-            release/*.dmg
-            release/*.zip
-            release/*.AppImage
-            release/*.deb
+            installers/*.exe
+            installers/*.dmg
+            installers/*.zip
+            installers/*.AppImage
+            installers/*.deb

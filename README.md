@@ -11,8 +11,8 @@ oninon is an animated wallpaper maker and live desktop studio for **Windows 11, 
 Installers are built by GitHub Actions on real Windows, macOS and Linux runners and attached to the latest [GitHub Release](https://github.com/mixaxachatbot/backround-maker/releases):
 
 - **Windows 11:** `oninon-<version>-win-x64.exe` — NSIS installer, plus a portable `.exe`.
-- **macOS:** `oninon-<version>-mac-*.dmg` and `.zip`.
-- **Linux:** `oninon-<version>-linux-x86_64.AppImage` and `.deb` (amd64).
+- **macOS:** `oninon-<version>-mac-arm64.dmg` / `.zip` for Apple Silicon, and `oninon-<version>-mac-x64.dmg` / `.zip` for Intel Macs.
+- **Linux:** `oninon-<version>-linux-x86_64.AppImage` (runs on most Linux distros) and `.deb` (amd64, for Ubuntu and Debian).
 
 You can also open the repository's **Actions** tab, run **Build desktop apps** yourself, and download the installers from the run's artifacts.
 
@@ -78,7 +78,7 @@ npm run dist:linux   # Linux: AppImage + .deb
 npm run dist         # whatever the current OS supports
 ```
 
-Artifacts are written to `release/`. The **Build desktop apps** GitHub Actions workflow runs these three commands on GitHub's Windows, macOS and Linux runners. Pushing a tag like `v1.0.0` also creates a GitHub Release with the installers attached. App icons are generated from the SVG mark by `npm run icons` into `build/icon.png`, `icon.ico`, `icon.icns` and `icon.svg`.
+Artifacts are written to `release/`. The **Build desktop apps** GitHub Actions workflow runs these commands on GitHub's Windows, macOS and Linux runners. After the builds pass, the workflow creates or updates the GitHub Release for the version in `package.json` (tag `v<version>`) and attaches all installers to it. App icons are generated from the SVG mark by `npm run icons` into `build/icon.png`, `icon.ico`, `icon.icns` and `icon.svg`.
 
 ## Platform notes and permissions
 
