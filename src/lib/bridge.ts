@@ -1,0 +1,107 @@
+import type {
+  AppInfo,
+  ApplyResult,
+  ApplyWallpaperPayload,
+  DesktopBridge,
+  ExportResult,
+  LivePayload,
+  WallpaperState,
+} from '../types';
+
+function detectBrowserPlatform(): string {
+  if (typeof navigator === 'undefined') return 'web';
+  const agent = `${navigator.platform} ${navigator.userAgent}`.toLowerCase();
+  if (agent.includes('mac')) return 'darwin';
+  if (agent.includes('win')) return 'win32';
+  if (agent.includes('linux')) return 'linux';
+  return 'web';
+}
+
+function downloadDataUrl(dataUrl: string, fileName: string): void {
+  const link = document.createElement('a');
+  link.href = dataUrl;
+  link.download = fileName;
+  link.rel = 'noopener';
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+/**
+ * Browser fallback. The full Studio works in a normal browser, but Windows/macOS/Linux
+ * wallpaper APIs only exist in the Electron desktop shell.
+ */
+function createWebBridge(): DesktopBridge {
+  let state: WallpaperState = { live: false, mode: 'still', name: '' };
+  const platform = detectBrowserPlatform();
+
+  const applyWallpaper = async (payload: ApplyWallpaperPayload): Promise<ApplyResult> => {
+    const fileName = `${payload.name.trim().replace(/[^\w\- ]+/g, '').replace(/\s+/g, '-') || 'wallpaper'}.png`;
+    downloadDataUrl(payload.pngDataUrl, fileName);
+    state = {
+      live: false,
+      mode: 'still',
+      name: payload.name,
+      appliedAt: Date.now(),
+    };
+    const wantedLive = payload.mode === 'live';
+    return {
+      ok: true,
+      mode: 'still',
+      fallback: wantedLive,
+      method: 'browser-download',
+      message: wantedLive
+        ? 'Live desktop needs the desktop app. The wallpaper was downloaded as a PNG instead.'
+        : 'The wallpaper was downloaded as a PNG. Use the desktop app to set it directly.',
+    };
+  };
+
+  const stopLive = async (): Promise<{ ok: boolean; state: WallpaperState }> => {
+    state = { ...state, live: false, mode: 'still' };
+    return { ok: true, state };
+  };
+
+  return {
+    getAppInfo: async (): Promise<AppInfo> => ({
+      version: 'web',
+      platform,
+      arch: 'web',
+      isDesktop: false,
+    }),
+    applyWallpaper,
+    stopLive,
+    getState: async () => state,
+    exportImage: async ({ pngDataUrl, suggestedName }): Promise<ExportResult> => {
+      const safeName = /\.png$/i.test(suggestedName) ? suggestedName : `${suggestedName}.png`;
+      downloadDataUrl(pngDataUrl, safeName);
+      return { ok: true, message: 'PNG downloaded.' };
+    },
+    getLivePayload: async (): Promise<LivePayload | null> => null,
+    onStateChange: () => () => undefined,
+  };
+}
+
+const webBridge = createWebBridge();
+
+export const bridge: DesktopBridge = window.oninon ?? webBridge;
+
+export const isDesktopApp = Boolean(window.oninon);
+
+export function isLiveWindow(): boolean {
+  return new URLSearchParams(window.location.search).has('live');
+}
+
+export function platformLabel(platform: string): string {
+  switch (platform) {
+    case 'win32':
+      return 'Windows';
+    case 'darwin':
+      return 'macOS';
+    case 'linux':
+      return 'Linux';
+    case 'web':
+      return 'Browser';
+    default:
+      return platform || 'Desktop';
+  }
+}

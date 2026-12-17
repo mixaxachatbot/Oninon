@@ -1,0 +1,539 @@
+'use strict';
+
+const { app, BrowserWindow, Menu, dialog, ipcMain, screen, session } = require('electron');
+const fs = require('fs');
+const fsp = fs.promises;
+const path = require('path');
+const { pathToFileURL } = require('url');
+const { applyStillWallpaper, firstLine } = require('./native/still.cjs');
+const { createLiveController } = require('./live.cjs');
+const { announceFirstLaunch } = require('./firstLaunch.cjs');
+
+const APP_ID = 'com.oninon.app';
+const PNG_PREFIX = 'data:image/png;base64,';
+const MAX_PNG_BYTES = 64 * 1024 * 1024;
+const MAX_PNG_DATA_URL_LENGTH = Math.ceil((MAX_PNG_BYTES * 4) / 3) + 64;
+const KEEP_WALLPAPER_FILES = 4;
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  bootstrap();
+}
+
+function bootstrap() {
+  let mainWindow = null;
+  let live = null;
+  let isQuitting = false;
+  let wallpaperState = { live: false, mode: 'still', name: '' };
+
+  const devUrl = process.env.VITE_DEV_SERVER_URL || '';
+  const allowedDevOrigin = devUrl ? new URL(devUrl).origin : null;
+  const productionEntry = pathToFileURL(path.join(__dirname, '..', 'dist', 'index.html')).href;
+  const productionPathname = new URL(productionEntry).pathname;
+  const rendererEntry = allowedDevOrigin
+    ? new URL('index.html', devUrl.endsWith('/') ? devUrl : `${devUrl}/`).href
+    : productionEntry;
+  const preloadPath = path.join(__dirname, 'preload.cjs');
+
+  function getIconPath() {
+    const candidate = app.isPackaged
+      ? path.join(process.resourcesPath, 'icon.png')
+      : path.join(__dirname, '..', 'build', 'icon.png');
+    return fs.existsSync(candidate) ? candidate : undefined;
+  }
+
+  function isAllowedUrl(target) {
+    try {
+      const parsed = new URL(target);
+      if (allowedDevOrigin) return parsed.origin === allowedDevOrigin;
+      return parsed.protocol === 'file:' && parsed.pathname === productionPathname;
+    } catch {
+      return false;
+    }
+  }
+
+  function isMainSender(event) {
+    return Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents);
+  }
+
+  function broadcastState() {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('wallpaper:state-changed', wallpaperState);
+    }
+  }
+
+  function setupMenu() {
+    if (process.platform !== 'darwin') {
+      Menu.setApplicationMenu(null);
+      return;
+    }
+    const template = [
+      {
+        label: app.name,
+        submenu: [
+          { role: 'about' },
+          { type: 'separator' },
+          { role: 'hide' },
+          { role: 'hideOthers' },
+          { role: 'unhide' },
+          { type: 'separator' },
+          { role: 'quit' },
+        ],
+      },
+      {
+        label: 'Edit',
+        submenu: [
+          { role: 'undo' },
+          { role: 'redo' },
+          { type: 'separator' },
+          { role: 'cut' },
+          { role: 'copy' },
+          { role: 'paste' },
+          { role: 'selectAll' },
+        ],
+      },
+      {
+        label: 'Window',
+        submenu: [
+          { role: 'minimize' },
+          { role: 'zoom' },
+          { type: 'separator' },
+          { role: 'front' },
+        ],
+      },
+    ];
+    Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  }
+
+  function createMainWindow() {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+      return mainWindow;
+    }
+
+    mainWindow = new BrowserWindow({
+      width: 1480,
+      height: 940,
+      minWidth: 1040,
+      minHeight: 700,
+      title: 'oninon',
+      backgroundColor: '#08090c',
+      show: false,
+      autoHideMenuBar: true,
+      icon: getIconPath(),
+      webPreferences: {
+        preload: preloadPath,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        spellcheck: false,
+        backgroundThrottling: false,
+      },
+    });
+
+    mainWindow.once('ready-to-show', () => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show();
+    });
+
+    mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    mainWindow.webContents.on('will-navigate', (event, url) => {
+      if (!isAllowedUrl(url)) event.preventDefault();
+    });
+
+    mainWindow.on('closed', () => {
+      mainWindow = null;
+      if (process.platform !== 'darwin') {
+        // Windows and Linux have no always-available tray, so closing the editor stops a live
+        // desktop and exits instead of leaving an invisible background process.
+        const stopLive = live ? live.stop(false) : Promise.resolve(false);
+        void stopLive.finally(() => {
+          if (!isQuitting) app.quit();
+        });
+      }
+    });
+
+    mainWindow.loadURL(rendererEntry).catch((error) => {
+      console.error('Failed to load the app window', error);
+      dialog.showErrorBox(
+        'oninon could not start',
+        firstLine(error && error.message ? error.message : 'The app interface could not be loaded.'),
+      );
+      app.quit();
+    });
+
+    return mainWindow;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Wallpaper files and payload validation                           */
+  /* ---------------------------------------------------------------- */
+
+  function decodePngDataUrl(dataUrl) {
+    if (typeof dataUrl !== 'string' || !dataUrl.startsWith(PNG_PREFIX)) {
+      throw new Error('The wallpaper must be a PNG image.');
+    }
+    if (dataUrl.length > MAX_PNG_DATA_URL_LENGTH) {
+      throw new Error('The wallpaper image is too large.');
+    }
+    const base64 = dataUrl.slice(PNG_PREFIX.length);
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) {
+      throw new Error('The wallpaper image data is corrupted.');
+    }
+    const buffer = Buffer.from(base64, 'base64');
+    if (
+      buffer.length < 24 ||
+      buffer[0] !== 0x89 ||
+      buffer[1] !== 0x50 ||
+      buffer[2] !== 0x4e ||
+      buffer[3] !== 0x47
+    ) {
+      throw new Error('The wallpaper image is not valid PNG data.');
+    }
+    return buffer;
+  }
+
+  function wallpaperDirectory() {
+    return path.join(app.getPath('userData'), 'wallpapers');
+  }
+
+  async function pruneWallpaperFiles(directory) {
+    try {
+      const entries = await fsp.readdir(directory, { withFileTypes: true });
+      const files = entries
+        .filter((entry) => entry.isFile() && /^wallpaper-\d+\.png$/.test(entry.name))
+        .map((entry) => ({ name: entry.name, time: Number(entry.name.match(/\d+/)[0]) }))
+        .sort((a, b) => b.time - a.time);
+      for (const file of files.slice(KEEP_WALLPAPER_FILES)) {
+        await fsp.unlink(path.join(directory, file.name)).catch(() => undefined);
+      }
+    } catch {
+      // Cleanup is best effort.
+    }
+  }
+
+  async function writeWallpaperFile(pngDataUrl) {
+    const buffer = decodePngDataUrl(pngDataUrl);
+    const directory = wallpaperDirectory();
+    await fsp.mkdir(directory, { recursive: true });
+    // A fresh file name every time avoids wallpaper caches on macOS and Linux.
+    const filePath = path.join(directory, `wallpaper-${Date.now()}.png`);
+    await fsp.writeFile(filePath, buffer);
+    await pruneWallpaperFiles(directory);
+    return filePath;
+  }
+
+  function exportFileName(input) {
+    let base = path
+      .basename(typeof input === 'string' && input.trim() ? input.trim() : 'wallpaper.png')
+      .replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    base = base
+      .replace(/\.png$/i, '')
+      .replace(/[. ]+$/g, '')
+      .slice(0, 60)
+      .trim();
+    return `${base || 'wallpaper'}.png`;
+  }
+
+  function sanitizeLiveAssets(raw) {
+    const assets = {};
+    if (!raw || typeof raw !== 'object') return assets;
+    for (const [key, value] of Object.entries(raw).slice(0, 8)) {
+      if (typeof key !== 'string' || key.length > 200) continue;
+      if (typeof value !== 'string' || value.length > 45 * 1024 * 1024) continue;
+      if (!/^data:image\/(png|jpeg|webp|avif|bmp|gif);base64,/i.test(value)) continue;
+      assets[key] = value;
+    }
+    return assets;
+  }
+
+  function sanitizeLiveScene(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    let scene;
+    try {
+      scene = JSON.parse(JSON.stringify(raw));
+    } catch {
+      return null;
+    }
+    const imageValid =
+      scene.image === null ||
+      (Boolean(scene.image) &&
+        typeof scene.image === 'object' &&
+        typeof scene.image.assetId === 'string');
+    const valid =
+      typeof scene.id === 'string' &&
+      typeof scene.name === 'string' &&
+      Array.isArray(scene.colors) &&
+      scene.colors.length === 3 &&
+      Boolean(scene.effects) &&
+      typeof scene.effects === 'object' &&
+      imageValid;
+    return valid ? scene : null;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* IPC handlers                                                     */
+  /* ---------------------------------------------------------------- */
+
+  function registerIpc() {
+    ipcMain.handle('app:info', () => ({
+      version: app.getVersion(),
+      platform: process.platform,
+      arch: process.arch,
+      isDesktop: true,
+    }));
+
+    ipcMain.handle('wallpaper:get-state', () => wallpaperState);
+
+    ipcMain.handle('live:get-payload', () => {
+      if (!live || !live.isActive()) return null;
+      const payload = live.getPayload();
+      if (!payload) return null;
+      return { scene: payload.scene, assets: payload.assets, name: payload.name };
+    });
+
+    ipcMain.handle('wallpaper:apply', async (event, payload) => {
+      if (!isMainSender(event)) {
+        return { ok: false, message: 'This wallpaper request is not allowed.' };
+      }
+      try {
+        if (!payload || typeof payload !== 'object') {
+          return { ok: false, message: 'The wallpaper request is empty.' };
+        }
+        const mode = payload.mode === 'live' || payload.mode === 'still' ? payload.mode : null;
+        if (!mode) return { ok: false, message: 'Unknown wallpaper mode.' };
+        const name =
+          (typeof payload.name === 'string' && payload.name.trim()
+            ? payload.name.trim()
+            : 'Untitled wallpaper'
+          ).slice(0, 80);
+
+        const filePath = await writeWallpaperFile(payload.pngDataUrl);
+        const still = await applyStillWallpaper(filePath);
+
+        if (mode === 'still') {
+          if (!still.ok) {
+            return { ok: false, message: still.message || 'The wallpaper could not be set.' };
+          }
+          if (wallpaperState.live || (live && live.isActive())) {
+            await live.stop(false);
+          }
+          wallpaperState = {
+            live: false,
+            mode: 'still',
+            name,
+            path: filePath,
+            appliedAt: Date.now(),
+          };
+          broadcastState();
+          return {
+            ok: true,
+            mode: 'still',
+            method: still.method,
+            path: filePath,
+            message: 'Still wallpaper is on your desktop.',
+          };
+        }
+
+        const scene = sanitizeLiveScene(payload.scene);
+        if (!scene) return { ok: false, message: 'The live scene data is missing or invalid.' };
+        const assets = sanitizeLiveAssets(payload.assets);
+
+        try {
+          await live.start({ scene, assets, name });
+          wallpaperState = {
+            live: true,
+            mode: 'live',
+            name,
+            path: filePath,
+            appliedAt: Date.now(),
+          };
+          broadcastState();
+          let message = still.ok
+            ? 'Live desktop is playing. Keep oninon open while it runs.'
+            : `Live desktop is playing. The still fallback could not be set (${firstLine(
+                still.message,
+              )}).`;
+          return {
+            ok: true,
+            mode: 'live',
+            method: 'live-desktop',
+            path: filePath,
+            message,
+            warning: still.ok ? undefined : firstLine(still.message),
+          };
+        } catch (liveError) {
+          const reason = firstLine(liveError && liveError.message ? liveError.message : String(liveError));
+          if (still.ok) {
+            wallpaperState = {
+              live: false,
+              mode: 'still',
+              name,
+              path: filePath,
+              appliedAt: Date.now(),
+            };
+            broadcastState();
+            return {
+              ok: true,
+              mode: 'still',
+              fallback: true,
+              method: still.method,
+              path: filePath,
+              message: `Live desktop is not available on this system, so a still wallpaper was set instead.${
+                reason ? ` (${reason})` : ''
+              }`,
+            };
+          }
+          return {
+            ok: false,
+            message: `The wallpaper could not be set. ${firstLine(still.message)} Live mode also failed: ${
+              reason || 'unknown error'
+            }`,
+          };
+        }
+      } catch (error) {
+        return {
+          ok: false,
+          message: firstLine(error && error.message ? error.message : String(error)) ||
+            'The wallpaper could not be set.',
+        };
+      }
+    });
+
+    ipcMain.handle('wallpaper:stop-live', async (event) => {
+      if (!isMainSender(event)) {
+        return { ok: false, message: 'This request is not allowed.' };
+      }
+      try {
+        const wasActive = live ? await live.stop(false) : false;
+        if (wallpaperState.live || wasActive) {
+          wallpaperState = { ...wallpaperState, live: false, mode: 'still' };
+          broadcastState();
+        }
+        return { ok: true, state: wallpaperState };
+      } catch (error) {
+        return {
+          ok: false,
+          message: firstLine(error && error.message ? error.message : String(error)),
+          state: wallpaperState,
+        };
+      }
+    });
+
+    ipcMain.handle('export:image', async (event, payload) => {
+      if (!isMainSender(event)) {
+        return { ok: false, message: 'This request is not allowed.' };
+      }
+      try {
+        const buffer = decodePngDataUrl(payload && payload.pngDataUrl);
+        const suggestedName = exportFileName(payload && payload.suggestedName);
+        let pictures = app.getPath('home');
+        try {
+          pictures = app.getPath('pictures');
+        } catch {
+          // Some Linux systems have no XDG pictures directory; fall back to the home folder.
+        }
+        const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
+        const result = await dialog.showSaveDialog(window, {
+          title: 'Export wallpaper',
+          defaultPath: path.join(pictures, suggestedName),
+          buttonLabel: 'Export',
+          filters: [{ name: 'PNG image', extensions: ['png'] }],
+        });
+        if (result.canceled || !result.filePath) return { ok: false, canceled: true };
+        const target = /\.png$/i.test(result.filePath) ? result.filePath : `${result.filePath}.png`;
+        await fsp.writeFile(target, buffer);
+        return { ok: true, path: target };
+      } catch (error) {
+        return {
+          ok: false,
+          message: firstLine(error && error.message ? error.message : String(error)) ||
+            'The image could not be saved.',
+        };
+      }
+    });
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* App lifecycle                                                    */
+  /* ---------------------------------------------------------------- */
+
+  app.on('second-instance', () => {
+    if (!app.isReady()) return;
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    } else {
+      createMainWindow();
+    }
+  });
+
+  app.on('activate', () => {
+    if (!app.isReady()) return;
+    if (!mainWindow || mainWindow.isDestroyed()) createMainWindow();
+    else {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
+
+  app.on('before-quit', () => {
+    isQuitting = true;
+    if (live) void live.stop(false);
+  });
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+  });
+
+  app.on('web-contents-created', (_event, contents) => {
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    contents.on('will-attach-webview', (event) => event.preventDefault());
+  });
+
+  app
+    .whenReady()
+    .then(() => {
+      announceFirstLaunch(app.getPath('userData'));
+      app.setAppUserModelId(APP_ID);
+      setupMenu();
+      try {
+        session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+          callback(false);
+        });
+      } catch {
+        // Permission hardening is best effort.
+      }
+
+      live = createLiveController({
+        BrowserWindow,
+        screen,
+        app,
+        preloadPath,
+        rendererUrl: rendererEntry,
+        onLiveChange: (isLive) => {
+          if (!isLive && wallpaperState.live) {
+            wallpaperState = { ...wallpaperState, live: false, mode: 'still' };
+            broadcastState();
+          }
+        },
+      });
+
+      registerIpc();
+      createMainWindow();
+    })
+    .catch((error) => {
+      console.error('oninon failed to start', error);
+      dialog.showErrorBox(
+        'oninon could not start',
+        firstLine(error && error.message ? error.message : String(error)),
+      );
+      app.quit();
+    });
+}

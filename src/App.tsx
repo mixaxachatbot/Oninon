@@ -1,0 +1,428 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { LoaderCircle } from 'lucide-react';
+import type { AppInfo, Asset, Scene, WallpaperState } from './types';
+import { PRESETS } from './data/presets';
+import { bridge, isDesktopApp } from './lib/bridge';
+import {
+  QUALITY_SIZES,
+  cloneScene,
+  createBlankScene,
+  createSceneFromAsset,
+  createSceneFromPreset,
+  startTimeForScene,
+} from './lib/scene';
+import { renderImageToDataURL, renderSceneToDataURL } from './lib/renderStill';
+import { sanitizeFileName } from './lib/files';
+import { useLibrary } from './state/LibraryContext';
+import { useToast, type ToastKind } from './state/ToastContext';
+import { Sidebar, type Page } from './components/Sidebar';
+import { Logo } from './components/Logo';
+import { ExplorePage } from './pages/Explore';
+import { StudioPage } from './pages/Studio';
+import { LibraryPage } from './pages/Library';
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error && error.message) return error.message;
+  return 'Something went wrong. Try again.';
+}
+
+/** Compare the meaningful content of two scenes, ignoring save timestamps. */
+function sceneContentKey(scene: Scene): string {
+  return JSON.stringify({
+    id: scene.id,
+    name: scene.name,
+    tagline: scene.tagline ?? null,
+    category: scene.category,
+    colors: scene.colors,
+    angle: scene.angle,
+    image: scene.image,
+    effects: scene.effects,
+    speed: scene.speed,
+    vignette: scene.vignette,
+    grain: scene.grain,
+    seed: scene.seed,
+    presetId: scene.presetId ?? null,
+  });
+}
+
+export function App() {
+  const library = useLibrary();
+  const pushToast = useToast();
+  const { ready, assets, scenes, assetUrls, settings, saveScene } = library;
+
+  const [page, setPage] = useState<Page>('explore');
+  const [draft, setDraft] = useState<Scene | null>(null);
+  const [baseline, setBaseline] = useState<Scene | null>(null);
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const [draftKey, setDraftKey] = useState(0);
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  const [wallpaperState, setWallpaperState] = useState<WallpaperState>({
+    live: false,
+    mode: 'still',
+    name: '',
+  });
+  const [applyingKey, setApplyingKey] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [stoppingLive, setStoppingLive] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
+
+  const dirty = useMemo(
+    () => Boolean(draft && baseline && sceneContentKey(draft) !== sceneContentKey(baseline)),
+    [draft, baseline],
+  );
+
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = bridge.onStateChange((state) => {
+      if (active) setWallpaperState(state);
+    });
+    void Promise.all([bridge.getAppInfo(), bridge.getState()])
+      .then(([appInfo, state]) => {
+        if (!active) return;
+        setInfo(appInfo);
+        setWallpaperState(state);
+      })
+      .catch((error: unknown) => {
+        console.error('Could not read desktop information', error);
+        if (active) {
+          setInfo({ version: '1.0.0', platform: 'unknown', arch: '', isDesktop: isDesktopApp });
+        }
+      });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    mainRef.current?.scrollTo({ top: 0 });
+  }, [page]);
+
+  const startDraft = useCallback((scene: Scene, saved: string | null) => {
+    setDraft(scene);
+    setBaseline(cloneScene(scene));
+    setSavedId(saved);
+    setDraftKey((current) => current + 1);
+    setPage('studio');
+  }, []);
+
+  const openPreset = useCallback(
+    (preset: Scene) => startDraft(createSceneFromPreset(preset), null),
+    [startDraft],
+  );
+
+  const openBlank = useCallback(() => startDraft(createBlankScene(), null), [startDraft]);
+
+  const openSavedScene = useCallback(
+    (scene: Scene) => startDraft(cloneScene(scene), scene.id),
+    [startDraft],
+  );
+
+  const openAssetInStudio = useCallback(
+    (asset: Asset) => startDraft(createSceneFromAsset(asset), null),
+    [startDraft],
+  );
+
+  const navigate = useCallback(
+    (next: Page) => {
+      if (next === 'studio' && !draft) {
+        openPreset(PRESETS[0]);
+        return;
+      }
+      setPage(next);
+    },
+    [draft, openPreset],
+  );
+
+  const handleOpenStudio = useCallback(() => {
+    if (!draft) {
+      openPreset(PRESETS[0]);
+      return;
+    }
+    setPage('studio');
+  }, [draft, openPreset]);
+
+  const updateDraft = useCallback((updater: (scene: Scene) => Scene) => {
+    setDraft((current) => (current ? updater(current) : current));
+  }, []);
+
+  const handleSave = useCallback(async () => {
+    if (!draft) return;
+    const candidate: Scene = { ...draft, name: draft.name.trim() || 'Untitled scene' };
+    try {
+      const saved = await saveScene(candidate);
+      setDraft(saved);
+      setBaseline(cloneScene(saved));
+      setSavedId(saved.id);
+      pushToast({
+        kind: 'success',
+        title: savedId ? 'Scene saved' : 'Saved to your library',
+        detail: `"${saved.name}" is ready in Library.`,
+      });
+    } catch (error) {
+      pushToast({ kind: 'error', title: 'Could not save scene', detail: errorMessage(error) });
+    }
+  }, [draft, pushToast, saveScene, savedId]);
+
+  const handleReset = useCallback(() => {
+    if (baseline) setDraft(cloneScene(baseline));
+  }, [baseline]);
+
+  const sceneAssetMap = useCallback(
+    (scene: Scene): Record<string, string> => {
+      const id = scene.image?.assetId;
+      if (!id) return {};
+      const url = assetUrls[id];
+      return url ? { [id]: url } : {};
+    },
+    [assetUrls],
+  );
+
+  const applySceneInternal = useCallback(
+    async (scene: Scene, key: string, timeSeconds?: number) => {
+      setApplyingKey(key);
+      try {
+        const mode = settings.mode;
+        const [width, height] =
+          mode === 'live' ? [1920, 1080] : QUALITY_SIZES[settings.quality];
+        const pngDataUrl = await renderSceneToDataURL(
+          scene,
+          assetUrls,
+          width,
+          height,
+          timeSeconds,
+        );
+        const name = scene.name.trim() || 'Untitled wallpaper';
+        const result = await bridge.applyWallpaper({
+          mode,
+          pngDataUrl,
+          scene: mode === 'live' ? scene : undefined,
+          assets: mode === 'live' ? sceneAssetMap(scene) : undefined,
+          name,
+        });
+        const nextState = await bridge.getState().catch(() => null);
+        if (nextState) setWallpaperState(nextState);
+
+        if (result.ok) {
+          const liveOn = result.mode === 'live';
+          let title = liveOn ? 'Live desktop is on' : 'Wallpaper set';
+          if (!liveOn && (!isDesktopApp || result.method === 'browser-download')) {
+            title = 'Wallpaper downloaded';
+          } else if (!liveOn && result.fallback && isDesktopApp) {
+            title = 'Still wallpaper set';
+          }
+          const kind: ToastKind =
+            result.fallback || result.warning || title === 'Wallpaper downloaded'
+              ? 'info'
+              : 'success';
+          pushToast({ kind, title, detail: result.message });
+        } else {
+          pushToast({
+            kind: 'error',
+            title: 'Wallpaper not set',
+            detail: result.message || 'The system did not accept the wallpaper.',
+          });
+        }
+      } catch (error) {
+        pushToast({ kind: 'error', title: 'Wallpaper not set', detail: errorMessage(error) });
+      } finally {
+        setApplyingKey((current) => (current === key ? null : current));
+      }
+    },
+    [assetUrls, pushToast, sceneAssetMap, settings.mode, settings.quality],
+  );
+
+  const handleApplyPreset = useCallback(
+    (preset: Scene) => {
+      void applySceneInternal(preset, `preset:${preset.id}`, startTimeForScene(preset));
+    },
+    [applySceneInternal],
+  );
+
+  const handleApplySavedScene = useCallback(
+    (scene: Scene) => {
+      void applySceneInternal(scene, `scene:${scene.id}`);
+    },
+    [applySceneInternal],
+  );
+
+  const handleApplyStudio = useCallback(
+    (timeSeconds: number) => {
+      if (!draft) return;
+      void applySceneInternal(draft, 'studio', timeSeconds);
+    },
+    [applySceneInternal, draft],
+  );
+
+  const handleApplyAsset = useCallback(
+    async (asset: Asset) => {
+      const key = `asset:${asset.id}`;
+      setApplyingKey(key);
+      try {
+        const [width, height] = QUALITY_SIZES[settings.quality];
+        const pngDataUrl = await renderImageToDataURL(asset.dataUrl, width, height);
+        const name = asset.name.replace(/\.[a-z0-9]{1,8}$/i, '').trim() || 'Uploaded image';
+        const result = await bridge.applyWallpaper({ mode: 'still', pngDataUrl, name });
+        const nextState = await bridge.getState().catch(() => null);
+        if (nextState) setWallpaperState(nextState);
+        if (result.ok) {
+          const downloaded = !isDesktopApp || result.method === 'browser-download';
+          pushToast({
+            kind: downloaded ? 'info' : 'success',
+            title: downloaded ? 'Wallpaper downloaded' : 'Still wallpaper set',
+            detail: result.message,
+          });
+        } else {
+          pushToast({
+            kind: 'error',
+            title: 'Wallpaper not set',
+            detail: result.message || 'The system did not accept the wallpaper.',
+          });
+        }
+      } catch (error) {
+        pushToast({ kind: 'error', title: 'Wallpaper not set', detail: errorMessage(error) });
+      } finally {
+        setApplyingKey((current) => (current === key ? null : current));
+      }
+    },
+    [pushToast, settings.quality],
+  );
+
+  const handleExport = useCallback(
+    async (timeSeconds: number) => {
+      if (!draft || exporting) return;
+      setExporting(true);
+      try {
+        const [width, height] = QUALITY_SIZES[settings.quality];
+        const pngDataUrl = await renderSceneToDataURL(
+          draft,
+          assetUrls,
+          width,
+          height,
+          timeSeconds,
+        );
+        const fileName = `${sanitizeFileName(draft.name.trim() || 'wallpaper')}.png`;
+        const result = await bridge.exportImage({ pngDataUrl, suggestedName: fileName });
+        if (result.ok) {
+          pushToast({
+            kind: 'success',
+            title: 'Wallpaper exported',
+            detail: result.path ? `Saved to ${result.path}` : result.message ?? 'Your PNG is ready.',
+          });
+        } else if (!result.canceled) {
+          pushToast({
+            kind: 'error',
+            title: 'Export failed',
+            detail: result.message ?? 'The image could not be saved.',
+          });
+        }
+      } catch (error) {
+        pushToast({ kind: 'error', title: 'Export failed', detail: errorMessage(error) });
+      } finally {
+        setExporting(false);
+      }
+    },
+    [assetUrls, draft, exporting, pushToast, settings.quality],
+  );
+
+  const handleStopLive = useCallback(async () => {
+    setStoppingLive(true);
+    try {
+      const result = await bridge.stopLive();
+      if (result.state) setWallpaperState(result.state);
+      else {
+        const state = await bridge.getState().catch(() => null);
+        if (state) setWallpaperState(state);
+      }
+      if (result.ok) {
+        pushToast({
+          kind: 'info',
+          title: 'Live desktop stopped',
+          detail: 'Your desktop now shows the still version of this wallpaper.',
+        });
+      } else {
+        pushToast({
+          kind: 'error',
+          title: 'Could not stop live desktop',
+          detail: result.message ?? 'Try again.',
+        });
+      }
+    } catch (error) {
+      pushToast({
+        kind: 'error',
+        title: 'Could not stop live desktop',
+        detail: errorMessage(error),
+      });
+    } finally {
+      setStoppingLive(false);
+    }
+  }, [pushToast]);
+
+  if (!ready) {
+    return (
+      <div className="app-loading">
+        <Logo size={58} />
+        <h1>oninon</h1>
+        <p>
+          <LoaderCircle size={16} className="spin" aria-hidden="true" />
+          Opening your wallpaper studio…
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-shell">
+      <Sidebar
+        page={page}
+        onNavigate={navigate}
+        info={info}
+        liveState={wallpaperState}
+        stoppingLive={stoppingLive}
+        onStopLive={() => void handleStopLive()}
+        sceneCount={scenes.length}
+        assetCount={assets.length}
+      />
+      <main className="main-scroll" ref={mainRef}>
+        {page === 'explore' ? (
+          <ExplorePage
+            applyingKey={applyingKey}
+            hasLibraryItems={scenes.length + assets.length > 0}
+            onOpenStudio={handleOpenStudio}
+            onCreateBlank={openBlank}
+            onCustomizePreset={openPreset}
+            onApplyPreset={handleApplyPreset}
+            onOpenLibrary={() => setPage('library')}
+          />
+        ) : null}
+        {page === 'studio' && draft ? (
+          <StudioPage
+            draft={draft}
+            baseline={baseline}
+            savedId={savedId}
+            dirty={dirty}
+            draftKey={draftKey}
+            applying={applyingKey === 'studio'}
+            exporting={exporting}
+            onUpdate={updateDraft}
+            onReset={handleReset}
+            onSave={() => void handleSave()}
+            onApply={handleApplyStudio}
+            onExport={(timeSeconds) => void handleExport(timeSeconds)}
+          />
+        ) : null}
+        {page === 'library' ? (
+          <LibraryPage
+            applyingKey={applyingKey}
+            onCreateBlank={openBlank}
+            onOpenScene={openSavedScene}
+            onUseAsset={openAssetInStudio}
+            onApplyScene={handleApplySavedScene}
+            onApplyAsset={(asset) => void handleApplyAsset(asset)}
+          />
+        ) : null}
+      </main>
+    </div>
+  );
+}
+
