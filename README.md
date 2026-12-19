@@ -13,7 +13,7 @@ Installers are built by GitHub Actions on real Windows, macOS and Linux runners 
 - **Windows 11:** `oninon-<version>-win-x64.exe` — NSIS installer, plus a portable `.exe`.
 - **macOS:** `oninon-<version>-mac-arm64.dmg` / `.zip` for Apple Silicon, and `oninon-<version>-mac-x64.dmg` / `.zip` for Intel Macs.
 - **Linux:** `oninon-<version>-linux-x86_64.AppImage` (runs on most Linux distros) and `.deb` (amd64, for Ubuntu and Debian).
-- **Chromebook:** use the [browser version](https://backround-maker-u9pzqx.freebuff.site) in Chrome (no install needed), or install `oninon-<version>-chromebook-amd64.deb` for Intel and AMD Chromebooks, and `oninon-<version>-chromebook-arm64.deb` for ARM Chromebooks, in the Linux terminal. See [Chromebook](#chromebook).
+- **Chromebook:** use the [browser version](https://backround-maker-u9pzqx.freebuff.site) or its [GitHub Pages mirror](https://mixaxachatbot.github.io/backround-maker/) in Chrome (no install needed), or install `oninon-<version>-chromebook-amd64.deb` for Intel and AMD Chromebooks, and `oninon-<version>-chromebook-arm64.deb` for ARM Chromebooks, in the Linux terminal. See [Chromebook](#chromebook).
 
 You can also open the repository's **Actions** tab, run **Build desktop apps** yourself, and download the installers from the run's artifacts.
 
@@ -54,7 +54,7 @@ ChromeOS cannot let apps change the desktop wallpaper. In both versions, oninon 
 
 ### Option 1: Use oninon in Chrome (no install)
 
-1. Open [backround-maker-u9pzqx.freebuff.site](https://backround-maker-u9pzqx.freebuff.site) in Chrome. Use this link directly. Do not download an HTML file; many managed Chromebooks block local HTML files.
+1. Open oninon in Chrome: [mixaxachatbot.github.io/backround-maker](https://mixaxachatbot.github.io/backround-maker/) or [backround-maker-u9pzqx.freebuff.site](https://backround-maker-u9pzqx.freebuff.site). Both links have the same app. If one link is blocked on your network, try the other one. Use a link directly. Do not download an HTML file; many managed Chromebooks block local HTML files.
 2. Optional: to add oninon to your launcher, open the Chrome menu (⋮) → **Cast, save and share** → **Create shortcut** (or **Install page as app**) and choose **Install**.
 3. Pick a preset or open the Studio. Click **Set still wallpaper** or **Export**. oninon downloads a PNG into **Downloads**.
 4. Open **Settings → Wallpaper → Custom** in ChromeOS and pick the PNG from **Files → Downloads**.
@@ -150,7 +150,7 @@ tests/                  Vitest suites for presets, renderer, files, native scrip
 build/                  App icons and macOS entitlements
 public/                 Web app manifest, service worker and PWA icons
 scripts/make-icons.mjs  Icon generator (app icons and public/icons)
-.github/workflows/      GitHub Actions build for Windows, macOS, Linux and Chromebook installers
+.github/workflows/      GitHub Actions build for Windows, macOS, Linux and Chromebook installers, and publish of the web version to GitHub Pages
 ```
 
 ## Tests
