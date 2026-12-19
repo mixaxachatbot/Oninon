@@ -11,6 +11,7 @@ import type {
 function detectBrowserPlatform(): string {
   if (typeof navigator === 'undefined') return 'web';
   const agent = `${navigator.platform} ${navigator.userAgent}`.toLowerCase();
+  if (agent.includes('cros')) return 'chromeos';
   if (agent.includes('mac')) return 'darwin';
   if (agent.includes('win')) return 'win32';
   if (agent.includes('linux')) return 'linux';
@@ -45,14 +46,20 @@ function createWebBridge(): DesktopBridge {
       appliedAt: Date.now(),
     };
     const wantedLive = payload.mode === 'live';
+    const onChromeOS = platform === 'chromeos';
+    const chromeOSHint = 'Open Settings → Wallpaper → Custom in ChromeOS and pick it from Downloads.';
     return {
       ok: true,
       mode: 'still',
       fallback: wantedLive,
       method: 'browser-download',
       message: wantedLive
-        ? 'Live desktop needs the desktop app. The wallpaper was downloaded as a PNG instead.'
-        : 'The wallpaper was downloaded as a PNG. Use the desktop app to set it directly.',
+        ? onChromeOS
+          ? `ChromeOS cannot run live desktop wallpapers. oninon downloaded a still PNG instead. ${chromeOSHint}`
+          : 'Live desktop needs the desktop app. The wallpaper was downloaded as a PNG instead.'
+        : onChromeOS
+          ? `The wallpaper was downloaded as a PNG. ${chromeOSHint}`
+          : 'The wallpaper was downloaded as a PNG. Use the desktop app to set it directly.',
     };
   };
 
@@ -99,6 +106,8 @@ export function platformLabel(platform: string): string {
       return 'macOS';
     case 'linux':
       return 'Linux';
+    case 'chromeos':
+      return 'Chromebook';
     case 'web':
       return 'Browser';
     default:

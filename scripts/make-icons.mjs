@@ -68,4 +68,22 @@ await fs.writeFile(path.join(buildDir, 'icon.icns'), icns);
 // A compact copy for documentation and quick previews.
 await fs.writeFile(path.join(buildDir, 'icon-256.png'), pngBuffers.get(256));
 
-console.log('Created build/icon.png, build/icon.ico, build/icon.icns and build/icon.svg');
+// Web app icons used by the hosted browser version (PWA manifest).
+const publicIconsDir = path.join(root, 'public', 'icons');
+await fs.mkdir(publicIconsDir, { recursive: true });
+await fs.writeFile(
+  path.join(publicIconsDir, 'icon-192.png'),
+  await sharp(Buffer.from(svg)).resize(192, 192).png().toBuffer(),
+);
+await fs.writeFile(path.join(publicIconsDir, 'icon-512.png'), pngBuffers.get(512));
+const maskable = await sharp({
+  create: { width: 512, height: 512, channels: 4, background: '#0b0e17' },
+})
+  .composite([{ input: pngBuffers.get(512) }])
+  .png()
+  .toBuffer();
+await fs.writeFile(path.join(publicIconsDir, 'icon-maskable-512.png'), maskable);
+
+console.log(
+  'Created build/icon.png, build/icon.ico, build/icon.icns, build/icon.svg and public/icons/*',
+);

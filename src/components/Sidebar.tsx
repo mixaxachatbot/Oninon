@@ -34,6 +34,7 @@ export function Sidebar({
 }: SidebarProps) {
   const libraryCount = sceneCount + assetCount;
   const isDesktop = Boolean(info?.isDesktop);
+  const onChromebook = !isDesktop && info?.platform === 'chromeos';
 
   return (
     <aside className="sidebar">
@@ -108,7 +109,9 @@ export function Sidebar({
               ? liveState.name
                 ? 'Still wallpaper is on your desktop.'
                 : 'Pick a scene, then set it as your wallpaper.'
-              : 'Browser preview. Desktop actions download a PNG.'}
+              : onChromebook
+                ? 'Browser version. Apply downloads a PNG for Settings → Wallpaper → Custom.'
+                : 'Browser preview. Desktop actions download a PNG.'}
           </p>
         )}
       </section>
@@ -119,7 +122,7 @@ export function Sidebar({
           {info
             ? info.isDesktop
               ? `${platformLabel(info.platform)} · v${info.version}`
-              : 'Browser preview'
+              : `${platformLabel(info.platform)} · web`
             : 'Starting…'}
         </span>
       </div>

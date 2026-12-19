@@ -10,6 +10,15 @@ import { isLiveWindow } from './lib/bridge';
 import { ToastProvider } from './state/ToastContext';
 import { LibraryProvider } from './state/LibraryContext';
 
+// Make the hosted web version installable as an app and usable offline.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('./sw.js').catch((error: unknown) => {
+      console.warn('Service worker registration failed', error);
+    });
+  });
+}
+
 const container = document.getElementById('root');
 if (!container) throw new Error('Missing #root element.');
 

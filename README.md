@@ -13,7 +13,7 @@ Installers are built by GitHub Actions on real Windows, macOS and Linux runners 
 - **Windows 11:** `oninon-<version>-win-x64.exe` — NSIS installer, plus a portable `.exe`.
 - **macOS:** `oninon-<version>-mac-arm64.dmg` / `.zip` for Apple Silicon, and `oninon-<version>-mac-x64.dmg` / `.zip` for Intel Macs.
 - **Linux:** `oninon-<version>-linux-x86_64.AppImage` (runs on most Linux distros) and `.deb` (amd64, for Ubuntu and Debian).
-- **Chromebook:** `oninon-<version>-chromebook-amd64.deb` for Intel and AMD Chromebooks, and `oninon-<version>-chromebook-arm64.deb` for ARM Chromebooks. See [Chromebook](#chromebook).
+- **Chromebook:** use the [browser version](https://backround-maker-u9pzqx.freebuff.site) in Chrome (no install needed), or install `oninon-<version>-chromebook-amd64.deb` for Intel and AMD Chromebooks, and `oninon-<version>-chromebook-arm64.deb` for ARM Chromebooks, in the Linux terminal. See [Chromebook](#chromebook).
 
 You can also open the repository's **Actions** tab, run **Build desktop apps** yourself, and download the installers from the run's artifacts.
 
@@ -42,28 +42,44 @@ The first time oninon starts, it prints a short hello message in the terminal wh
 | **Windows 11** | PowerShell + `SystemParametersInfoW` (fill style) | Borderless window attached to Explorer's `WorkerW` desktop layer; re-attaches every 5 s if Explorer restarts |
 | **macOS** | `osascript` + System Events (`every desktop`) | Desktop-level window (`type: 'desktop'`) |
 | **Linux** | GNOME, KDE Plasma, Xfce, Cinnamon, MATE, LXQt, LXDE, Sway and Hyprland backends, with `feh` / `nitrogen` fallback | Desktop-level window (`type: 'desktop'`) |
-| **Chromebook** | ChromeOS owns the wallpaper: oninon saves a PNG in `Pictures/oninon` inside Linux files, then you pick it in **Settings → Wallpaper → Custom** | Not available on ChromeOS; the live scene plays only inside the oninon editor window |
+| **Chromebook** | ChromeOS owns the wallpaper: oninon saves a PNG in `Pictures/oninon` inside Linux files, or downloads a PNG in the browser version, then you pick it in **Settings → Wallpaper → Custom** | Not available on ChromeOS; the live scene plays only inside the oninon editor window or browser tab |
 
 Live desktop covers the **primary display** and runs while oninon is open (you can minimize the window). On Windows and Linux, closing the editor stops the live wallpaper and exits; on macOS the live wallpaper continues while the app stays in the dock. If live mode cannot start, the app falls back to setting a still wallpaper and tells you why.
 
 ## Chromebook
 
-Chromebooks run oninon in the built-in **Linux development environment** (Crostini). Linux apps cannot change the ChromeOS desktop wallpaper, so oninon saves a PNG for you to pick in ChromeOS.
+You can use oninon on a Chromebook in two ways. The browser version works on every Chromebook, including school Chromebooks that block Linux. The Linux app starts from the Launcher and saves wallpapers in `Pictures/oninon`.
 
-1. Turn on Linux: open **Settings → About ChromeOS → Developers → Linux development environment → Turn on**. Some school or work Chromebooks block this setting.
+ChromeOS cannot let apps change the desktop wallpaper. In both versions, oninon gives you a PNG file, and you pick that file in ChromeOS **Settings → Wallpaper → Custom**.
+
+### Option 1: Use oninon in Chrome (no install)
+
+1. Open [backround-maker-u9pzqx.freebuff.site](https://backround-maker-u9pzqx.freebuff.site) in Chrome. Use this link directly. Do not download an HTML file; many managed Chromebooks block local HTML files.
+2. Optional: to add oninon to your launcher, open the Chrome menu (⋮) → **Cast, save and share** → **Create shortcut** (or **Install page as app**) and choose **Install**.
+3. Pick a preset or open the Studio. Click **Set still wallpaper** or **Export**. oninon downloads a PNG into **Downloads**.
+4. Open **Settings → Wallpaper → Custom** in ChromeOS and pick the PNG from **Files → Downloads**.
+
+The browser version keeps your scenes and uploads in Chrome's local storage on your Chromebook. It downloads a PNG instead of changing the wallpaper. Live desktop wallpapers are not available; the scene still plays inside the editor.
+
+### Option 2: Install the Linux app (needs Linux)
+
+ChromeOS 145 and newer no longer install `.deb` files from the Files app. Double-clicking a `.deb` shows a message like "Debian packages are not supported anymore". Use the Linux **Terminal** instead.
+
+1. Turn on Linux: open **Settings → About ChromeOS → Developers → Linux development environment → Turn on**. Some school or work Chromebooks block this setting. If you cannot turn on Linux, use Option 1.
 2. Download the package for your processor from the [latest release](https://github.com/mixaxachatbot/backround-maker/releases):
    - Intel or AMD Chromebook: `oninon-<version>-chromebook-amd64.deb`
    - ARM Chromebook: `oninon-<version>-chromebook-arm64.deb`
-3. Open **Files**, move the `.deb` file into **Linux files**, then open **Terminal** and run the install command with your file name, for example:
+3. Open **Files** and move the `.deb` file into **Linux files**.
+4. Open **Terminal** and install the file. Keep the `./` before the file name. For example:
 
    ```bash
+   sudo apt update
    sudo apt install ./oninon-<version>-chromebook-amd64.deb
    ```
 
-   On older ChromeOS versions you can also double-click the `.deb` in Files and choose install.
-4. Start **oninon** from the Launcher, in the Linux apps folder.
+5. Start **oninon** from the Launcher, in the Linux apps folder.
 
-To use a wallpaper on a Chromebook, choose **Set still wallpaper** or **Start live desktop** in oninon. The app saves a PNG in the `oninon` folder of your Pictures folder in **Linux files** and shows the path. Open **Settings → Wallpaper → Custom** in ChromeOS and pick that PNG. Live wallpapers cannot run on the ChromeOS desktop; the live scene plays in the oninon window, and **Export** saves a still PNG of the frame you want.
+To use a wallpaper in the Linux app, choose **Set still wallpaper** or **Start live desktop** in oninon. The app saves a PNG in the `oninon` folder of your Pictures folder in **Linux files** and shows the path. Open **Settings → Wallpaper → Custom** in ChromeOS and pick that PNG. Live wallpapers cannot run on the ChromeOS desktop; the live scene plays in the oninon window, and **Export** saves a still PNG of the frame you want.
 
 ## Run from source
 
@@ -106,7 +122,7 @@ Artifacts are written to `release/`. The **Build desktop apps** GitHub Actions w
 
 - **macOS:** the first still wallpaper asks for permission to control **System Events**. Allow oninon under **System Settings → Privacy & Security → Automation**. The app includes the `NSAppleEventsUsageDescription` message and automation entitlement for packaged builds. If access is denied, the error message points to that settings pane.
 - **Windows 11:** still wallpapers are set with the "Fill" style through `SystemParametersInfoW`. Live wallpapers use `koffi` to call Win32 APIs and attach the renderer window to the `WorkerW` layer; `koffi` is unpacked from the app archive so its native module loads in packaged builds.
-- **Chromebook:** oninon detects the ChromeOS Linux environment from `/dev/.cros_milestone`, `/opt/google/cros-containers` or the hostname `penguin`. It does not try to call Linux wallpaper tools there. Instead, **Set still wallpaper** and **Start live desktop** save a PNG in `Pictures/oninon` (inside **Linux files**) and show the path to pick in ChromeOS **Settings → Wallpaper → Custom**.
+- **Chromebook:** oninon detects the ChromeOS Linux environment from `/dev/.cros_milestone`, `/opt/google/cros-containers` or the hostname `penguin`. It does not try to call Linux wallpaper tools there. Instead, **Set still wallpaper** and **Start live desktop** save a PNG in `Pictures/oninon` (inside **Linux files**) and show the path to pick in ChromeOS **Settings → Wallpaper → Custom**. In the browser version, oninon detects ChromeOS from the browser user agent and downloads a PNG with the same instructions. Chromebook `.deb` files accept both the old and the new package names (`libgtk-3-0t64 | libgtk-3-0`, `libatspi2.0-0t64 | libatspi2.0-0`, `libasound2t64 | libasound2`, `libcups2t64 | libcups2`), so they install on both the Debian 12 environment and the Debian 13 Baguette environment in ChromeOS 147 and newer.
 - **Linux:** still wallpapers prefer the tools native to the detected desktop (for example `gsettings` on GNOME/Cinnamon/MATE, `plasma-apply-wallpaperimage` or `qdbus` on KDE Plasma, `xfconf-query` on Xfce, `swaymsg` on Sway, `hyprctl` / `swww` on Hyprland) and fall back to `feh` or `nitrogen`. Desktop detection uses `XDG_CURRENT_DESKTOP`, `DESKTOP_SESSION`, `GDMSESSION` and session variables. Live desktop placement on Linux depends on the desktop/compositor's handling of desktop-type windows; if the live window cannot open, a still wallpaper is set instead.
 - The editor blocks new windows, webviews and navigation away from the local app, denies permission requests, and validates PNG data before writing anything to disk.
 - Each applied wallpaper is saved as a fresh file under the app's `userData/wallpapers` folder (the newest 4 are kept) to avoid wallpaper caches.
@@ -132,7 +148,8 @@ src/
   styles.css            Complete dark UI theme
 tests/                  Vitest suites for presets, renderer, files, native scripts, live controller, main-process IPC and first launch
 build/                  App icons and macOS entitlements
-scripts/make-icons.mjs  Icon generator
+public/                 Web app manifest, service worker and PWA icons
+scripts/make-icons.mjs  Icon generator (app icons and public/icons)
 .github/workflows/      GitHub Actions build for Windows, macOS, Linux and Chromebook installers
 ```
 
