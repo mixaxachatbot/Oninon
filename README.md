@@ -210,7 +210,7 @@ The renderer tests run every preset at multiple sizes and times against a strict
 
 ## Version history
 
-Every release goes up by one patch number: `v1.0.1`, `v1.0.2`, `v1.0.3`, and so on. The release workflow writes the current version line above and the list below on every update.
+Every release goes up by one patch number: `v1.0.1`, `v1.0.2`, `v1.0.3`, and so on. The release workflow writes the current version line above and the list below on every update. Each release note has one changelog list and a short status message. The GitHub Release shows **Working** while the release files are still uploading: *Until I release vX.Y.Z (soon) stay tuned or when released update Oninon either by downloading or auto updating in the app itself.* When all files are attached, the message changes to **Not working**: *Get vX.Y.Z or auto update in Oninon.*
 
 <!-- changelog:start -->
 - **v1.0.6** (2026-12-20)

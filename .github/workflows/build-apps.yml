@@ -140,6 +140,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
 
       - name: Download installers
         uses: actions/download-artifact@v4
@@ -148,13 +154,25 @@ jobs:
           path: installers
           merge-multiple: true
 
+      # One changelog list plus a status message. This first version says "Working"
+      # while the macOS files are still on their way. release-macos updates it after.
+      - name: Write release notes (Working)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --tags --force
+          previous=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 5 --json tagName --template '{{range .}}{{.tagName}}{{"\n"}}{{end}}' | grep -vx "${{ needs.prepare.outputs.tag }}" | head -n 1 || true)
+          echo "Previous release: ${previous:-none}"
+          node scripts/release-notes.mjs "${{ needs.prepare.outputs.version }}" "$previous" working > release-notes.md
+          cat release-notes.md
+
       - name: Create or update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
           name: Oninon ${{ needs.prepare.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          generate_release_notes: true
+          body_path: release-notes.md
           fail_on_unmatched_files: true
           files: installers/*
 
@@ -202,10 +220,16 @@ jobs:
 
   release-macos:
     name: Publish macOS files
-    needs: [prepare, macos]
+    needs: [prepare, macos, release]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
 
       - name: Download macOS installers
         uses: actions/download-artifact@v4
@@ -213,12 +237,24 @@ jobs:
           name: oninon-macos
           path: installers
 
+      # All files are nearly here: change the message from Working to Not working
+      # with the same one changelog list.
+      - name: Write release notes (Not working)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --tags --force
+          previous=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 5 --json tagName --template '{{range .}}{{.tagName}}{{"\n"}}{{end}}' | grep -vx "${{ needs.prepare.outputs.tag }}" | head -n 1 || true)
+          echo "Previous release: ${previous:-none}"
+          node scripts/release-notes.mjs "${{ needs.prepare.outputs.version }}" "$previous" released > release-notes.md
+          cat release-notes.md
+
       - name: Add macOS files to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
           name: Oninon ${{ needs.prepare.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          generate_release_notes: true
+          body_path: release-notes.md
           fail_on_unmatched_files: true
           files: installers/*
