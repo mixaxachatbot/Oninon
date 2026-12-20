@@ -4,6 +4,7 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, screen, session } = require('
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
+const { execFileSync } = require('child_process');
 const { pathToFileURL } = require('url');
 const { applyStillWallpaper, detectChromeOS, firstLine } = require('./native/still.cjs');
 const { createLiveController } = require('./live.cjs');
@@ -15,6 +16,16 @@ const PNG_PREFIX = 'data:image/png;base64,';
 const MAX_PNG_BYTES = 64 * 1024 * 1024;
 const MAX_PNG_DATA_URL_LENGTH = Math.ceil((MAX_PNG_BYTES * 4) / 3) + 64;
 const KEEP_WALLPAPER_FILES = 4;
+
+// A live wallpaper window sits under the desktop icons, so Chromium's occlusion detection
+// keeps marking it hidden and stops painting frames on Windows. Turn that off and keep
+// timers and the renderer at full speed while the wallpaper is on screen.
+if (app.commandLine && typeof app.commandLine.appendSwitch === 'function') {
+  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+  app.commandLine.appendSwitch('disable-renderer-backgrounding');
+  app.commandLine.appendSwitch('disable-background-timer-throttling');
+}
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -29,6 +40,67 @@ function bootstrap() {
   let wallpaperState = { live: false, mode: 'still', name: '' };
   let updates = null;
   let updateRetryTimer = null;
+  let originalWallpaper = '';
+  let restoreStarted = false;
+  let desktopRestored = false;
+
+  function originalWallpaperFile() {
+    return path.join(app.getPath('userData'), 'original-wallpaper.json');
+  }
+
+  function isOninonWallpaper(filePath) {
+    if (!filePath) return false;
+    const normal = path.resolve(filePath);
+    return normal.startsWith(path.resolve(app.getPath('userData'), 'wallpapers') + path.sep);
+  }
+
+  function readWindowsWallpaperPath() {
+    try {
+      const output = execFileSync('reg', ['query', 'HKCU\\Control Panel\\Desktop', '/v', 'WallPaper'], {
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 4000,
+      });
+      const match = output.match(/WallPaper\s+REG_\w+\s+(.*)/);
+      return match ? match[1].trim() : '';
+    } catch {
+      return '';
+    }
+  }
+
+  // Remember the desktop wallpaper the user had before Oninon. The live layer uses a still
+  // PNG as a fallback, so quitting must put the user's own wallpaper back.
+  function loadOriginalWallpaper() {
+    if (process.platform !== 'win32') return '';
+    try {
+      const saved = JSON.parse(fs.readFileSync(originalWallpaperFile(), 'utf8'));
+      if (saved && typeof saved.path === 'string' && saved.path && fs.existsSync(saved.path)) {
+        return saved.path;
+      }
+    } catch {
+      // No saved wallpaper yet.
+    }
+    const current = readWindowsWallpaperPath();
+    if (!current || !fs.existsSync(current) || isOninonWallpaper(current)) return '';
+    try {
+      fs.mkdirSync(path.dirname(originalWallpaperFile()), { recursive: true });
+      fs.writeFileSync(originalWallpaperFile(), JSON.stringify({ path: current }));
+    } catch {
+      // Saving is best effort; restoring still works for this session.
+    }
+    return current;
+  }
+
+  async function restoreOriginalWallpaper() {
+    if (process.platform !== 'win32' || !originalWallpaper) return;
+    if (!fs.existsSync(originalWallpaper)) return;
+    // If the user picked a different wallpaper outside Oninon, leave their choice alone.
+    const current = readWindowsWallpaperPath();
+    if (current && current !== originalWallpaper && !isOninonWallpaper(current) && fs.existsSync(current)) {
+      return;
+    }
+    await applyStillWallpaper(originalWallpaper);
+  }
 
   // Never leave the update screen stuck on an error: try again by itself every 8 seconds.
   function scheduleUpdateRetry() {
@@ -598,9 +670,21 @@ function bootstrap() {
     }
   });
 
-  app.on('before-quit', () => {
+  app.on('before-quit', (event) => {
     isQuitting = true;
     if (live) void live.stop(false);
+    // Put the user's own wallpaper back instead of leaving Oninon's still fallback image.
+    if (process.platform === 'win32' && originalWallpaper && !desktopRestored) {
+      event.preventDefault();
+      if (restoreStarted) return;
+      restoreStarted = true;
+      void restoreOriginalWallpaper()
+        .catch(() => undefined)
+        .finally(() => {
+          desktopRestored = true;
+          app.quit();
+        });
+    }
   });
 
   app.on('window-all-closed', () => {
@@ -616,6 +700,7 @@ function bootstrap() {
     .whenReady()
     .then(() => {
       announceFirstLaunch(app.getPath('userData'));
+      originalWallpaper = loadOriginalWallpaper();
       app.setAppUserModelId(APP_ID);
       setupMenu();
       try {

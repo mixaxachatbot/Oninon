@@ -9,6 +9,7 @@ const TAU = Math.PI * 2;
 const MAX_DEVICE_PIXELS = 3840 * 2160;
 
 let noiseCanvas: HTMLCanvasElement | null = null;
+let paperCanvas: HTMLCanvasElement | null = null;
 
 function isDrawable(image: HTMLImageElement | undefined): image is HTMLImageElement {
   return Boolean(image && image.naturalWidth > 0 && image.naturalHeight > 0);
@@ -96,8 +97,8 @@ function drawAmbient(
     const radius = reach * (0.48 + index * 0.08);
     const color = index === 0 ? accent : mid;
     const glow = ctx.createRadialGradient(px, py, 0, px, py, radius);
-    glow.addColorStop(0, rgba(color, 0.2 * strength));
-    glow.addColorStop(0.52, rgba(color, 0.065 * strength));
+    glow.addColorStop(0, rgba(color, 0.09 * strength));
+    glow.addColorStop(0.52, rgba(color, 0.03 * strength));
     glow.addColorStop(1, rgba(color, 0));
     ctx.fillStyle = glow;
     ctx.beginPath();
@@ -143,9 +144,9 @@ function drawOrbs(
     const color =
       colorRoll < 0.52 ? accent : colorRoll < 0.82 ? mid : mix(accent, '#ffffff', 0.22);
     const alpha = clamp(
-      effect.opacity * (0.5 + 0.22 * Math.sin(t * 0.28 + pulse)),
+      effect.opacity * (0.5 + 0.22 * Math.sin(t * 0.28 + pulse)) * 0.72,
       0.02,
-      0.85,
+      0.58,
     );
     const glow = ctx.createRadialGradient(x, y, 0, x, y, radius);
     glow.addColorStop(0, rgba(lighten(color, 0.1), alpha * 0.9));
@@ -225,7 +226,7 @@ function drawWaves(
     ctx.closePath();
 
     const color = colors[layer % colors.length];
-    const alpha = clamp(opacity * (0.43 - layer * 0.055), 0, 1);
+    const alpha = clamp(opacity * (0.34 - layer * 0.045), 0, 1);
     const fill = ctx.createLinearGradient(0, 0, w, 0);
     fill.addColorStop(0, rgba(color, 0));
     fill.addColorStop(0.16, rgba(color, alpha * 0.55));
@@ -267,7 +268,7 @@ function drawGrid(
   const floorHeight = h * (1 - horizon);
   const yH = h * horizon;
   if (floorHeight <= 1) return;
-  const lineColor = lighten(mix(accent, '#ff4fd8', 0.35), 0.18);
+  const lineColor = lighten(mix(accent, '#f0c79a', 0.22), 0.1);
   const scale = h / 1080;
 
   // Darken the floor so the neon lines stay readable on bright backdrops.
@@ -287,8 +288,8 @@ function drawGrid(
   ctx.scale(1, 0.16);
   const bloomRadius = w * 0.62;
   const bloom = ctx.createRadialGradient(0, 0, 0, 0, 0, bloomRadius);
-  bloom.addColorStop(0, rgba(lighten(accent, 0.16), 0.48 * glow * opacity));
-  bloom.addColorStop(0.45, rgba(accent, 0.2 * glow * opacity));
+  bloom.addColorStop(0, rgba(lighten(accent, 0.16), 0.26 * glow * opacity));
+  bloom.addColorStop(0.45, rgba(accent, 0.1 * glow * opacity));
   bloom.addColorStop(1, rgba(accent, 0));
   ctx.fillStyle = bloom;
   ctx.fillRect(-bloomRadius, -bloomRadius, bloomRadius * 2, bloomRadius * 2);
@@ -315,8 +316,8 @@ function drawGrid(
   ctx.save();
   ctx.lineCap = 'round';
   if (glow > 0.02) {
-    ctx.shadowColor = rgba(lineColor, 0.8 * glow * opacity);
-    ctx.shadowBlur = 18 * glow * scale;
+    ctx.shadowColor = rgba(lineColor, 0.55 * glow * opacity);
+    ctx.shadowBlur = 9 * glow * scale;
   }
   ctx.strokeStyle = fan;
   ctx.lineWidth = Math.max(1, 1.25 * scale);
@@ -336,8 +337,8 @@ function drawGrid(
     if (alpha <= 0.006) continue;
     ctx.save();
     if (glow > 0.02) {
-      ctx.shadowColor = rgba(lineColor, 0.6 * glow * opacity);
-      ctx.shadowBlur = 10 * glow * scale * (0.4 + phase);
+      ctx.shadowColor = rgba(lineColor, 0.4 * glow * opacity);
+      ctx.shadowBlur = 5 * glow * scale * (0.4 + phase);
     }
     ctx.strokeStyle = rgba(lighten(lineColor, 0.08), alpha);
     ctx.lineWidth = Math.max(0.8, (0.6 + phase * 1.7) * scale);
@@ -397,10 +398,10 @@ function drawParticles(
     ctx.arc(x, y, radius, 0, TAU);
     ctx.fill();
 
-    if (sizeRoll > 0.66) {
-      const haloRadius = radius * 4.6;
+    if (sizeRoll > 0.86) {
+      const haloRadius = radius * 4;
       const halo = ctx.createRadialGradient(x, y, 0, x, y, haloRadius);
-      halo.addColorStop(0, rgba(color, alpha * 0.32));
+      halo.addColorStop(0, rgba(color, alpha * 0.2));
       halo.addColorStop(1, rgba(color, 0));
       ctx.fillStyle = halo;
       ctx.beginPath();
@@ -408,6 +409,86 @@ function drawParticles(
       ctx.fill();
     }
   }
+  ctx.restore();
+}
+
+/**
+ * A fixed paper-like texture: soft cloudy washes, fine fibres and tiny flecks. Drawn over
+ * every scene with soft-light so gradients look printed or painted, not plastic.
+ */
+function getPaperCanvas(): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  if (paperCanvas) return paperCanvas;
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const context = canvas.getContext('2d');
+  if (!context) return null;
+  const random = mulberry32(0x51a7e2c3);
+  // Base mid grey keeps soft-light neutral.
+  context.fillStyle = '#808080';
+  context.fillRect(0, 0, 512, 512);
+  // Cloudy washes, like watercolour on rough paper.
+  for (let index = 0; index < 46; index += 1) {
+    const x = random() * 512;
+    const y = random() * 512;
+    const radius = 30 + random() * 150;
+    const shade = random() < 0.5 ? 255 : 0;
+    const wash = context.createRadialGradient(x, y, 0, x, y, radius);
+    wash.addColorStop(0, `rgba(${shade},${shade},${shade},${(0.05 + random() * 0.07).toFixed(3)})`);
+    wash.addColorStop(1, `rgba(${shade},${shade},${shade},0)`);
+    context.fillStyle = wash;
+    context.fillRect(0, 0, 512, 512);
+  }
+  // Fine paper fibres, mostly horizontal with a few vertical ones.
+  for (let index = 0; index < 520; index += 1) {
+    const horizontal = random() < 0.72;
+    const length = 8 + random() * 46;
+    const x = random() * 512;
+    const y = random() * 512;
+    const light = random() < 0.5;
+    context.fillStyle = light
+      ? `rgba(255,255,255,${(0.05 + random() * 0.09).toFixed(3)})`
+      : `rgba(0,0,0,${(0.04 + random() * 0.08).toFixed(3)})`;
+    if (horizontal) context.fillRect(x, y, length, 1);
+    else context.fillRect(x, y, 1, length * 0.6);
+  }
+  // Small dark flecks found in recycled paper.
+  for (let index = 0; index < 260; index += 1) {
+    const x = random() * 512;
+    const y = random() * 512;
+    const size = 1 + random() * 2.2;
+    context.fillStyle = `rgba(20,16,12,${(0.08 + random() * 0.16).toFixed(3)})`;
+    context.beginPath();
+    context.arc(x, y, size, 0, TAU);
+    context.fill();
+  }
+  paperCanvas = canvas;
+  return canvas;
+}
+
+function drawPaper(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+): void {
+  const paper = getPaperCanvas();
+  if (!paper) return;
+  const pattern = ctx.createPattern(paper, 'repeat');
+  if (!pattern) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'soft-light';
+  ctx.globalAlpha = 0.55;
+  ctx.fillStyle = pattern;
+  ctx.fillRect(0, 0, w, h);
+  // A faint warm wash ties the colours together like aged print.
+  const warmth = ctx.createLinearGradient(0, 0, w, h);
+  warmth.addColorStop(0, 'rgba(255,236,206,0.10)');
+  warmth.addColorStop(0.5, 'rgba(128,128,128,0)');
+  warmth.addColorStop(1, 'rgba(20,28,44,0.10)');
+  ctx.fillStyle = warmth;
+  ctx.globalAlpha = 1;
+  ctx.fillRect(0, 0, w, h);
   ctx.restore();
 }
 
@@ -507,6 +588,7 @@ export function renderScene(
   drawWaves(ctx, scene, w, h, t);
   drawGrid(ctx, scene, w, h, t);
   drawParticles(ctx, scene, w, h, t);
+  drawPaper(ctx, w, h);
   drawVignette(ctx, scene, w, h);
   drawGrain(ctx, scene, w, h);
 

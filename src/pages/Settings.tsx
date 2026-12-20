@@ -17,11 +17,11 @@ import {
   UserRound,
   Volume2,
 } from 'lucide-react';
-import type { AccentId, AppInfo, Quality, ThemeMode, ThemeTint } from '../types';
+import type { AccentId, AppInfo, Quality, Settings, ThemeMode, ThemeTint } from '../types';
 import { QUALITY_LABELS } from '../lib/scene';
 import { apiOrigin, authAvailable, signInUrl, signOutUrl } from '../lib/api';
 import { isDesktopApp, platformLabel } from '../lib/bridge';
-import { isMusicSupported, unlockMusic } from '../lib/music';
+import { MUSIC_TRACKS, isMusicSupported, unlockMusic } from '../lib/music';
 import { useAccount } from '../state/AccountContext';
 import { useLibrary } from '../state/LibraryContext';
 
@@ -323,7 +323,7 @@ export function SettingsPage({ info, onShowIntro, onOpenErrors }: SettingsPagePr
             </span>
             <div>
               <h2 id="music-heading">Background music</h2>
-              <p>A soft ambient pad while Oninon is open. Off by default.</p>
+              <p>Five soft tracks made live in the app. Off by default.</p>
             </div>
           </div>
 
@@ -347,6 +347,28 @@ export function SettingsPage({ info, onShowIntro, onOpenErrors }: SettingsPagePr
               <span className="switch-thumb" />
             </button>
           </div>
+
+          <label className="settings-field">
+            <span className="select-label">Track</span>
+            <select
+              className="select"
+              value={settings.musicTrack}
+              aria-label="Background music track"
+              onChange={(event) => {
+                if (settings.musicEnabled) unlockMusic();
+                void updateSettings({
+                  musicTrack: event.target.value as Settings['musicTrack'],
+                });
+              }}
+              disabled={!musicSupported}
+            >
+              {MUSIC_TRACKS.map((track) => (
+                <option key={track.id} value={track.id}>
+                  {track.name} — {track.blurb}
+                </option>
+              ))}
+            </select>
+          </label>
 
           <div className={`settings-field${settings.musicEnabled ? '' : ' is-muted'}`}>
             <div className="settings-range-head">

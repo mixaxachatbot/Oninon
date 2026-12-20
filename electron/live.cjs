@@ -132,14 +132,6 @@ function createLiveController({
     } catch {
       // Optional; desktop-level windows already ignore input on macOS.
     }
-    if (process.platform === 'win32') {
-      try {
-        win.setOpacity(0);
-      } catch {
-        // Opacity is only a cosmetic anti-flicker measure.
-      }
-    }
-
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', (event, url) => {
       if (url !== liveUrl) event.preventDefault();
@@ -169,26 +161,31 @@ function createLiveController({
         }
       }
 
-      win.showInactive();
-      if (!win.isVisible()) win.show();
-
       if (process.platform === 'win32') {
+        // Attach while the window is still hidden, then show it inside the desktop layer.
+        // Showing first and re-parenting after causes a flash and can leave the window
+        // behind the icons or unpainted on Windows 11.
         // eslint-disable-next-line global-require
         const windowsLive = require('./native/windowsLive.cjs');
         windowsLive.attachToDesktop(win, physicalRectFor(display));
-        win.setOpacity(1);
+        win.showInactive();
 
-        // Explorer can rebuild WorkerW after a crash or restart. Re-attach if that happens.
+        // Explorer can rebuild WorkerW after a crash or restart. Re-attach only when the
+        // layer is really gone; re-parenting on every tick causes flicker.
         watchdog = setInterval(() => {
           if (!liveWindow || liveWindow !== win || win.isDestroyed()) return;
-          if (windowsLive.isAttachedToDesktop(win)) return;
+          if (!windowsLive.needsReattach(win)) return;
           try {
             windowsLive.attachToDesktop(win, physicalRectFor(display));
+            win.showInactive();
           } catch {
             // Try again on the next tick.
           }
-        }, 5000);
+        }, 3000);
         if (typeof watchdog.unref === 'function') watchdog.unref();
+      } else {
+        win.showInactive();
+        if (!win.isVisible()) win.show();
       }
 
       active = true;

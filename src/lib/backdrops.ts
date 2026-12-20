@@ -374,7 +374,7 @@ function drawRibbons(ctx: Ctx, scene: Scene, w: number, h: number, t: number): v
       ctx.lineTo(u * w, bottom(u));
     }
     ctx.closePath();
-    const alpha = Math.min(0.92, 0.42 + index * 0.055);
+    const alpha = Math.min(0.74, 0.3 + index * 0.045);
     const fill = ctx.createLinearGradient(0, 0, w, 0);
     fill.addColorStop(0, rgba(color, 0));
     fill.addColorStop(0.12, rgba(color, alpha * 0.5));
@@ -424,13 +424,13 @@ function drawBloom(ctx: Ctx, scene: Scene, w: number, h: number, t: number): voi
     const cy = h * (0.08 + p[index + 8] * 0.84 + Math.cos(t * 0.06 + index * 1.3) * 0.03);
     const rx = Math.max(2, w * (0.26 + p[index + 16] * 0.26) * (0.92 + 0.08 * Math.sin(t * 0.22 + index)));
     const ratio = 0.5 + p[index + 24] * 0.35;
-    const alpha = 0.62 + 0.1 * Math.sin(t * 0.18 + index * 2.1);
+    const alpha = 0.42 + 0.08 * Math.sin(t * 0.18 + index * 2.1);
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(1, ratio);
     const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
-    glow.addColorStop(0, rgba(lighten(color, 0.18), alpha));
-    glow.addColorStop(0.42, rgba(color, alpha * 0.55));
+    glow.addColorStop(0, rgba(lighten(color, 0.12), alpha));
+    glow.addColorStop(0.42, rgba(color, alpha * 0.42));
     glow.addColorStop(1, rgba(color, 0));
     ctx.fillStyle = glow;
     ctx.beginPath();
@@ -936,7 +936,7 @@ function drawSwirl(ctx: Ctx, scene: Scene, w: number, h: number, t: number): voi
         : layer % 3 === 1
           ? mix(accent, mid, 0.45)
           : lighten(mid, 0.25);
-    const alpha = 0.3 + 0.14 * k;
+    const alpha = 0.2 + 0.1 * k;
     for (let blade = 0; blade < blades; blade += 1) {
       const a = spin + (blade / blades) * TAU;
       const steps = 7;
@@ -1323,9 +1323,9 @@ function drawAura(ctx: Ctx, scene: Scene, w: number, h: number, t: number): void
     ctx.translate(cx, cy);
     ctx.scale(1, ry / rx);
     const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
-    glow.addColorStop(0, rgba(lighten(color, 0.28), 0.68));
-    glow.addColorStop(0.34, rgba(color, 0.44));
-    glow.addColorStop(0.68, rgba(mix(color, base, 0.35), 0.18));
+    glow.addColorStop(0, rgba(lighten(color, 0.2), 0.46));
+    glow.addColorStop(0.34, rgba(color, 0.3));
+    glow.addColorStop(0.68, rgba(mix(color, base, 0.35), 0.11));
     glow.addColorStop(1, rgba(color, 0));
     ctx.fillStyle = glow;
     ctx.beginPath();
@@ -1366,7 +1366,7 @@ function drawAura(ctx: Ctx, scene: Scene, w: number, h: number, t: number): void
     const sheen = ctx.createLinearGradient(0, 0, w, 0);
     sheen.addColorStop(0, rgba(light, 0));
     sheen.addColorStop(0.22, rgba(light, 0.16));
-    sheen.addColorStop(0.5, rgba(light, arcIndex === 0 ? 0.4 : 0.32));
+    sheen.addColorStop(0.5, rgba(light, arcIndex === 0 ? 0.22 : 0.17));
     sheen.addColorStop(0.78, rgba(light, 0.16));
     sheen.addColorStop(1, rgba(light, 0));
     ctx.fillStyle = sheen;

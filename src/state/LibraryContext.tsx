@@ -21,6 +21,7 @@ import {
 } from '../lib/db';
 import { fileToAsset } from '../lib/files';
 import { cloneScene, sanitizeSceneList } from '../lib/scene';
+import { MUSIC_TRACKS } from '../lib/music';
 import { DEFAULT_THEME, normalizeTheme } from '../lib/theme';
 import { useToast } from './ToastContext';
 
@@ -42,6 +43,7 @@ const DEFAULT_SETTINGS: Settings = {
   quality: 1440,
   musicEnabled: false,
   musicVolume: 0.4,
+  musicTrack: 'calm-pad',
   ...DEFAULT_THEME,
 };
 const LibraryContext = createContext<LibraryValue | null>(null);
@@ -96,11 +98,15 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           typeof storedSettings.musicVolume === 'number' && Number.isFinite(storedSettings.musicVolume)
             ? Math.min(1, Math.max(0, storedSettings.musicVolume))
             : DEFAULT_SETTINGS.musicVolume;
+        const musicTrack = MUSIC_TRACKS.some((track) => track.id === storedSettings.musicTrack)
+          ? (storedSettings.musicTrack as Settings['musicTrack'])
+          : DEFAULT_SETTINGS.musicTrack;
         setSettings({
           mode,
           quality,
           musicEnabled: storedSettings.musicEnabled === true,
           musicVolume,
+          musicTrack,
           ...normalizeTheme(storedSettings),
         });
       } catch (error) {

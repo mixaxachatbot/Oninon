@@ -4,8 +4,9 @@
  * Usage: node scripts/release-notes.mjs <version> [previous-tag] [working|released]
  *
  * Prints one changelog list and a short status message for a GitHub Release:
- * - working:  shown while the release files are still uploading.
- * - released: shown after every file is attached. (default)
+ * - working:  short message shown while the release files are still uploading.
+ * - released: full message shown after every file is attached. (default)
+ * Both states use the "Working" heading.
  *
  * sync-readme.mjs imports buildChangelog from this file so the README version
  * history and the GitHub Release notes always show the same list.
@@ -51,7 +52,7 @@ export function statusMessage(version, status) {
     };
   }
   return {
-    heading: '**Not working**',
+    heading: '**Working**',
     message: `Get [${tag}](${url}) or auto update in Oninon.`,
   };
 }

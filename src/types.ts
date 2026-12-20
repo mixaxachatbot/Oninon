@@ -121,6 +121,7 @@ export type ThemeMode = 'dark' | 'light' | 'system';
 export type AccentId = 'mono' | 'blue' | 'violet' | 'pink' | 'orange' | 'green' | 'teal';
 export type ThemeTint = 'neutral' | 'warm' | 'cool';
 export type MotionPref = 'full' | 'reduced';
+export type MusicTrackId = 'calm-pad' | 'night-rain' | 'soft-piano' | 'warm-sunrise' | 'quiet-space';
 
 export interface Settings {
   mode: WallpaperMode;
@@ -129,6 +130,8 @@ export interface Settings {
   musicEnabled: boolean;
   /** 0..1 */
   musicVolume: number;
+  /** Which background music track plays. */
+  musicTrack: MusicTrackId;
   theme: ThemeMode;
   accent: AccentId;
   tint: ThemeTint;

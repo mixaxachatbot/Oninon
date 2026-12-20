@@ -182,8 +182,8 @@ export function App() {
   // Background music follows the saved setting. It is off until the user turns it on.
   useEffect(() => {
     if (!ready) return;
-    applyMusic(settings.musicEnabled, settings.musicVolume);
-  }, [ready, settings.musicEnabled, settings.musicVolume]);
+    applyMusic(settings.musicEnabled, settings.musicVolume, settings.musicTrack);
+  }, [ready, settings.musicEnabled, settings.musicVolume, settings.musicTrack]);
 
   // Theme customizer: dark/light/system, accent colour, background tint and motion.
   useEffect(() => {

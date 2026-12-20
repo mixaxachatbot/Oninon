@@ -1,6 +1,6 @@
 # Oninon
 
-Oninon is a wallpaper studio for **Windows 11, macOS, Linux and Chromebook**, built in the spirit of Wallpaper Engine. It ships with 41 scenes painted in code: animated and still, from dunes and peaks to aurora and contour maps. Start from a scene or your own image, tune it in the Studio, then set it as a live animated desktop or a crisp still wallpaper.
+Oninon is a wallpaper studio for **Windows 11, macOS, Linux and Chromebook**, built in the spirit of Wallpaper Engine. It ships with 41 scenes painted in code: animated and still, from dunes and peaks to aurora and contour maps. Colours are muted and natural, and every scene gets a paper-like texture, fine grain and a warm print tone so it looks painted, not plastic. Start from a scene or your own image, tune it in the Studio, then set it as a live animated desktop or a crisp still wallpaper.
 
 The app itself is black and white, so the backgrounds are the only colour on screen.
 
@@ -59,9 +59,9 @@ Oninon updates itself. You do not need to open the releases page again after the
 - **Live desktop** — a click-through, borderless animated wallpaper that sits on the desktop layer, with live editing preview using the exact same renderer.
 - **60 FPS wallpapers** — the live desktop window and the Studio preview render at 60 frames per second. The frame timer allows for small 60 Hz jitter so no second frame is skipped, and the live window backing resolution is capped at 1920 px wide so 4K screens stay smooth. Gallery cards animate only while they are on screen.
 - **Still wallpapers** — apply or export as PNG at Full HD (1920 × 1080), QHD (2560 × 1440) or 4K (3840 × 2160).
-- **Settings tab** — account card, default wallpaper mode and size, background music switch and volume, a 60 FPS note, app version, and a button to replay the introduction.
+- **Settings tab** — account card, default wallpaper mode and size, background music switch, track picker and volume, a 60 FPS note, app version, and a button to replay the introduction.
 - **Theme customizer** — pick **Dark**, **Light** or **System** (follows the computer), an accent colour (mono, blue, violet, pink, orange, green or teal), a background tint (neutral, warm or cool) and a Reduce motion switch. The theme is saved with your settings and applied before the first paint.
-- **Background music** — a soft ambient pad generated live with Web Audio (no audio files to download). It is **off by default** and starts only when you switch it on in Settings.
+- **Background music** — five soft tracks generated live with Web Audio (no audio files to download): *Calm Pad*, *Night Rain*, *Soft Piano*, *Warm Sunrise* and *Quiet Space*. Each has its own chords, filter, slow lead line and, for Night Rain, soft rain noise. Pick a track in Settings. It is **off by default** and starts only when you switch it on.
 - **Introduction** — a short tour shows on first launch and explains Explore, Studio, Library, Community, Errors and Settings. Replay it any time from Settings.
 - **Community wallpapers tab** — scenes shared by other users, with Animated/Still filters, like buttons, and *Open in Studio* to copy a scene and edit it. Share your own scene from the Studio with the **Share** button.
 - **Errors tab and Oninon Helper** — send an error report (app version, platform, current page and the latest saved errors are attached for you), see the errors saved on this device, and ask Oninon Helper for steps. Oninon Helper is a built-in assistant: it runs on your device, works offline, reads your recent error log, and gives numbered fixes. It is not a cloud AI and sends nothing anywhere.
@@ -80,12 +80,12 @@ Oninon updates itself. You do not need to open the releases page again after the
 
 | | Still wallpaper | Live desktop |
 | --- | --- | --- |
-| **Windows 11** | PowerShell + `SystemParametersInfoW` (fill style) | Borderless window attached to Explorer's `WorkerW` desktop layer; re-attaches every 5 s if Explorer restarts |
+| **Windows 11** | PowerShell + `SystemParametersInfoW` (fill style) | Borderless window attached to Explorer's `WorkerW` desktop layer, for both classic and Windows 11 24H2+ layouts; Chromium occlusion checks are off so frames keep painting; re-attaches only when Explorer rebuilds the layer |
 | **macOS** | `osascript` + System Events (`every desktop`) | Desktop-level window (`type: 'desktop'`) |
 | **Linux** | GNOME, KDE Plasma, Xfce, Cinnamon, MATE, LXQt, LXDE, Sway and Hyprland backends, with `feh` / `nitrogen` fallback | Desktop-level window (`type: 'desktop'`) |
 | **Chromebook** | ChromeOS owns the wallpaper: Oninon saves a PNG in `Pictures/oninon` inside Linux files, or downloads a PNG in the browser version, then you pick it in **Settings → Wallpaper → Custom** | Not available on ChromeOS; the live scene plays only inside the Oninon editor window or browser tab |
 
-Live desktop covers the **primary display** and runs while Oninon is open (you can minimize the window). On Windows and Linux, closing the editor stops the live wallpaper and exits; on macOS the live wallpaper continues while the app stays in the dock. If live mode cannot start, the app falls back to setting a still wallpaper and tells you why.
+Live desktop covers the **primary display** and runs while Oninon is open (you can minimize the window). On Windows and Linux, closing the editor stops the live wallpaper and exits; on macOS the live wallpaper continues while the app stays in the dock. If live mode cannot start, the app falls back to setting a still wallpaper and tells you why. On Windows, Oninon remembers the wallpaper you had before and puts it back when you quit, so the desktop does not stay on a frozen Oninon image.
 
 ## Chromebook
 
@@ -163,7 +163,7 @@ Artifacts are written to `release/`. The **Build desktop apps** GitHub Actions w
 ## Platform notes and permissions
 
 - **macOS:** the first still wallpaper asks for permission to control **System Events**. Allow Oninon under **System Settings → Privacy & Security → Automation**. The app includes the `NSAppleEventsUsageDescription` message and automation entitlement for packaged builds. If access is denied, the error message points to that settings pane.
-- **Windows 11:** still wallpapers are set with the "Fill" style through `SystemParametersInfoW`. Live wallpapers use `koffi` to call Win32 APIs and attach the renderer window to the `WorkerW` layer; `koffi` is unpacked from the app archive so its native module loads in packaged builds.
+- **Windows 11:** still wallpapers are set with the "Fill" style through `SystemParametersInfoW`. Live wallpapers use `koffi` to call Win32 APIs and attach the renderer window to the `WorkerW` layer: it handles the classic top-level WorkerW and the Windows 11 24H2+ child WorkerW under `Progman`, makes the window a fully opaque layered child so DWM composites it behind the icons, and turns off Chromium's native window occlusion check so the animation keeps painting while it sits under the desktop icons. On quit the original wallpaper is restored. `koffi` is unpacked from the app archive so its native module loads in packaged builds.
 - **Chromebook:** Oninon detects the ChromeOS Linux environment from `/dev/.cros_milestone`, `/opt/google/cros-containers` or the hostname `penguin`. It does not try to call Linux wallpaper tools there. Instead, **Set still wallpaper** and **Start live desktop** save a PNG in `Pictures/oninon` (inside **Linux files**) and show the path to pick in ChromeOS **Settings → Wallpaper → Custom**. In the browser version, Oninon detects ChromeOS from the browser user agent and downloads a PNG with the same instructions. Chromebook `.deb` files accept both the old and the new package names (`libgtk-3-0t64 | libgtk-3-0`, `libatspi2.0-0t64 | libatspi2.0-0`, `libasound2t64 | libasound2`, `libcups2t64 | libcups2`), so they install on both the Debian 12 environment and the Debian 13 Baguette environment in ChromeOS 147 and newer.
 - **Linux:** still wallpapers prefer the tools native to the detected desktop (for example `gsettings` on GNOME/Cinnamon/MATE, `plasma-apply-wallpaperimage` or `qdbus` on KDE Plasma, `xfconf-query` on Xfce, `swaymsg` on Sway, `hyprctl` / `swww` on Hyprland) and fall back to `feh` or `nitrogen`. Desktop detection uses `XDG_CURRENT_DESKTOP`, `DESKTOP_SESSION`, `GDMSESSION` and session variables. Live desktop placement on Linux depends on the desktop/compositor's handling of desktop-type windows; if the live window cannot open, a still wallpaper is set instead.
 - The editor blocks new windows, webviews and navigation away from the local app, denies permission requests, and validates PNG data before writing anything to disk.
@@ -213,16 +213,16 @@ The renderer tests run every preset at multiple sizes and times against a strict
 
 ## Version history
 
-Every release goes up by one patch number: `v1.0.1`, `v1.0.2`, `v1.0.3`, and so on. The release workflow writes the current version line above and the list below on every update. Each release note has one changelog list and a short status message. The GitHub Release shows **Working** while the release files are still uploading: *Until I release vX.Y.Z (soon) stay tuned or when released update Oninon either by downloading or auto updating in the app itself.* When all files are attached, the message changes to **Not working**: *Get vX.Y.Z or auto update in Oninon.*
+The release workflow takes the version from `package.json` (next patch number on every push, for example `v1.1.2` or `v1.0.11`) and writes the current version line above and the list below on every update. Each release note has one changelog list and a short status message that always says **Working**. While the release files are still uploading it says: *Until I release vX.Y.Z (soon) stay tuned or when released update Oninon either by downloading or auto updating in the app itself.* When all files are attached it says: *Get vX.Y.Z or auto update in Oninon.*
 
 <!-- changelog:start -->
-- **v1.0.10** (2026-12-20) — **Not working**. Get v1.0.10 or auto update in Oninon.
+- **v1.0.10** (2026-12-20) — **Working**. Get v1.0.10 or auto update in Oninon.
   - Use real Google and GitHub sign-in with a black-and-white Google logo, and report install failures clearly
-- **v1.0.9** (2026-12-20) — **Not working**. Get v1.0.9 or auto update in Oninon.
+- **v1.0.9** (2026-12-20) — **Working**. Get v1.0.9 or auto update in Oninon.
   - Add light and dark themes with a theme customizer, and make the updater retry and use fallbacks
-- **v1.0.8** (2026-12-20) — **Not working**. Get v1.0.8 or auto update in Oninon.
+- **v1.0.8** (2026-12-20)
   - Give sign-in an Oninon page with Google and GitHub buttons and remove Freebuff wording from the app
-- **v1.0.7** (2026-12-20) — **Not working**. Get v1.0.7 or auto update in Oninon.
+- **v1.0.7** (2026-12-20) — **Working**. Get v1.0.7 or auto update in Oninon.
   - Add status message and one changelog list to every release note
 - **v1.0.6** (2026-12-20)
   - Give every background a simple, plain name and description

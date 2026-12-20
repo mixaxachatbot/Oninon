@@ -55,7 +55,7 @@ let next = setBlock(readme, 'current-version', currentLine);
 
 const date = new Date().toISOString().slice(0, 10);
 const entry = [
-  `- **${tag}** (${date}) — **Not working**. Get ${tag} or auto update in Oninon.`,
+  `- **${tag}** (${date}) — **Working**. Get ${tag} or auto update in Oninon.`,
   ...bullets.map((subject) => `  - ${subject}`),
 ].join('\n');
 const existing = getBlock(next, 'changelog');

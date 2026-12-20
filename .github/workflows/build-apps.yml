@@ -25,7 +25,7 @@ jobs:
         with:
           node-version: 22
 
-      # Every push to main gets its own patch release (v1.0.1, v1.0.2, ...), so installed
+      # Every push to main gets a new release (next patch from package.json, for example v1.1.2, v1.0.11), so installed
       # apps always find a newer release on GitHub and update themselves on the next start.
       - name: Pick next version
         id: version
@@ -237,9 +237,9 @@ jobs:
           name: oninon-macos
           path: installers
 
-      # All files are nearly here: change the message from Working to Not working
+      # All files are nearly here: change the message to the full Working notice
       # with the same one changelog list.
-      - name: Write release notes (Not working)
+      - name: Write release notes (Working, all files attached)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -83,7 +83,7 @@ const STEPS: IntroStep[] = [
     icon: Bug,
     eyebrow: 'ERRORS & SETTINGS',
     title: 'Help when you need it',
-    text: 'If something breaks, open Errors. Send a report and ask Oninon Helper what to do; it reads your recent errors and gives steps. Settings holds your account (Google or GitHub sign-in), wallpaper defaults, background music (off by default) and this tour.',
+    text: 'If something breaks, open Errors. Send a report and ask Oninon Helper what to do; it reads your recent errors and gives steps. Settings holds your account (Google or GitHub sign-in), wallpaper defaults, five background music tracks (off by default) and this tour.',
     tip: 'Music starts only when you turn it on in Settings.',
   },
 ];
