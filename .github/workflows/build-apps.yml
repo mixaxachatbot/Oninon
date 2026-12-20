@@ -144,6 +144,7 @@ jobs:
       - name: Download installers
         uses: actions/download-artifact@v4
         with:
+          pattern: oninon-*
           path: installers
           merge-multiple: true
 
