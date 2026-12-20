@@ -69,11 +69,12 @@ Oninon updates itself. You do not need to open the releases page again after the
 
 ## Account and Community
 
-- **Sign in** — in Settings → Account press *Sign in*. Oninon opens its own sign-in page (`/signin`); choose **Google** or **GitHub** to continue. Sign-in uses OpenID Connect (authorization code + PKCE); Oninon never sees your password. Oninon only stores your name, email and picture to show who shared a scene.
+- **Sign in** — in Settings → Account press *Sign in*. Oninon opens its own sign-in page (`/signin`) with the real Google and GitHub logos; choose **Google** or **GitHub** and you go straight to that provider's own sign-in page. Oninon never sees your password. Oninon only stores your name, email and picture to show who shared a scene, and keeps you signed in for 30 days with a signed, HTTP-only cookie.
+- **Sign-in setup (site owner):** create a Google OAuth client (Web application) in Google Cloud Console and a GitHub OAuth App, then save `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and optionally `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` as site secrets. Add these redirect URLs to the provider: `https://backround-maker-u9pzqx.freebuff.site/auth/google/callback`, `https://backround-maker-u9pzqx-preview.freebuff.site/auth/google/callback` (and the same with `github` for GitHub). A button shows a short notice if its provider is not set up yet.
 - **Where sign-in works** — accounts need a secure browser session, so sign-in works on the hosted web app: [backround-maker-u9pzqx.freebuff.site](https://backround-maker-u9pzqx.freebuff.site). The desktop app and the GitHub Pages copy can browse Community scenes and like them, but to share a scene, sign in on the hosted site.
 - **Sharing** — open a scene in the Studio and press **Share** (signed in). Only the scene name, colours, style, effects and setup are shared. Uploaded pictures are never shared. Each user can share up to 10 scenes per hour.
 - **Likes** — each browser can like a scene once; the count is stored on the server.
-- **Backend** — the hosted worker lives in `worker/index.js` and runs with a D1 database (`env.DB`) and OpenID Connect sign-in. It serves `/signin`, `/api/community`, `/api/community/like`, `/api/errors`, `/api/health` and the `/auth/freebuff/*` session routes, and creates its tables and four starter scenes on first use.
+- **Backend** — the hosted worker lives in `worker/index.js` and runs with a D1 database (`env.DB`) and Google/GitHub OAuth. It serves `/signin`, `/auth/google/*`, `/auth/github/*`, `/auth/session`, `/auth/signout`, `/api/community`, `/api/community/like`, `/api/errors` and `/api/health`, and creates its tables and four starter scenes on first use. Older account sessions stay valid.
 
 ## Platform support
 

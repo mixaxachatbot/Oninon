@@ -41,7 +41,7 @@ export function signInUrl(returnTo = '/#settings'): string {
 }
 
 export function signOutUrl(): string {
-  return `${apiOrigin}/auth/freebuff/signout`;
+  return `${apiOrigin}/auth/signout`;
 }
 
 async function errorText(response: Response): Promise<string> {
@@ -62,7 +62,7 @@ async function readJson<T>(response: Response): Promise<T> {
 export async function fetchSession(): Promise<SessionUser | null> {
   if (!authAvailable) return null;
   try {
-    const response = await fetch(`${apiOrigin}/auth/freebuff/session`, {
+    const response = await fetch(`${apiOrigin}/auth/session`, {
       credentials: 'include',
       cache: 'no-store',
     });

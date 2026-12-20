@@ -368,7 +368,7 @@ async function handleApi(request, env, auth) {
 
     if (path === '/api/community' && request.method === 'POST') {
       if (!isTrustedWrite(request, env)) return json({ error: 'This request is not allowed.' }, 403);
-      const user = auth ? await auth.getUser(request).catch(() => null) : null;
+      const user = await getAnyUser(request, env, auth);
       if (!user) return json({ error: 'Sign in to share a scene.' }, 401);
       await ensureSchema(env);
       const body = await readJson(request, 32000);
@@ -453,7 +453,7 @@ async function handleApi(request, env, auth) {
             time: typeof entry?.time === 'number' ? entry.time : 0,
           }))
         : [];
-      const user = auth ? await auth.getUser(request).catch(() => null) : null;
+      const user = await getAnyUser(request, env, auth);
       const id = crypto.randomUUID();
       await env.DB.prepare(
         `INSERT INTO error_reports
@@ -486,12 +486,327 @@ async function handleApi(request, env, auth) {
   }
 }
 
-/** Oninon-branded sign-in page. The buttons continue to the account provider redirect. */
-function signInPage(returnTo) {
-  const safe = typeof returnTo === 'string' && /^\/(?!\/)[^\s]*$/.test(returnTo) ? returnTo : '/#settings';
-  const continueUrl = `/auth/freebuff/signin?returnTo=${encodeURIComponent(safe)}`;
+/* ------------------------------------------------------------------ */
+/* Sign-in: real Google and GitHub OAuth, signed session cookie         */
+/* ------------------------------------------------------------------ */
+
+const SESSION_COOKIE = 'oninon_session';
+const OAUTH_COOKIE = 'oninon_oauth';
+const SESSION_MAX_AGE = 30 * 24 * 3600;
+
+function safeReturnTo(value) {
+  return typeof value === 'string' && /^\/(?!\/)[^\s]*$/.test(value) ? value : '/#settings';
+}
+
+function getCookie(request, name) {
+  const header = request.headers.get('Cookie') || '';
+  for (const part of header.split(';')) {
+    const at = part.indexOf('=');
+    if (at < 0) continue;
+    if (part.slice(0, at).trim() === name) return part.slice(at + 1).trim();
+  }
+  return null;
+}
+
+function b64url(bytes) {
+  let text = '';
+  for (const byte of new Uint8Array(bytes)) text += String.fromCharCode(byte);
+  return btoa(text).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function b64urlFromBytes(bytes) {
+  return b64url(bytes);
+}
+
+function b64urlFromText(text) {
+  return b64url(new TextEncoder().encode(text));
+}
+
+function bytesFromB64url(value) {
+  const padded = value.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (value.length % 4)) % 4);
+  const raw = atob(padded);
+  const bytes = new Uint8Array(raw.length);
+  for (let index = 0; index < raw.length; index += 1) bytes[index] = raw.charCodeAt(index);
+  return bytes;
+}
+
+function textFromB64url(value) {
+  return new TextDecoder().decode(bytesFromB64url(value));
+}
+
+async function signingKey(env) {
+  const material =
+    env.SESSION_SECRET ||
+    `${env.GOOGLE_CLIENT_SECRET || ''}|${env.GITHUB_CLIENT_SECRET || ''}|${env.APP_ORIGIN || ''}|oninon-session-key`;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(material));
+  return crypto.subtle.importKey('raw', digest, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+}
+
+async function signValue(env, value) {
+  const key = await signingKey(env);
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(value));
+  return `${value}.${b64urlFromBytes(sig)}`;
+}
+
+async function verifyValue(env, signed) {
+  if (typeof signed !== 'string') return null;
+  const dot = signed.lastIndexOf('.');
+  if (dot <= 0) return null;
+  const value = signed.slice(0, dot);
+  try {
+    const key = await signingKey(env);
+    const ok = await crypto.subtle.verify(
+      'HMAC',
+      key,
+      bytesFromB64url(signed.slice(dot + 1)),
+      new TextEncoder().encode(value),
+    );
+    return ok ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function cleanPicture(value) {
+  return typeof value === 'string' && /^https:\/\//.test(value) ? value.slice(0, 400) : undefined;
+}
+
+function normalizeUser(raw) {
+  if (!raw || typeof raw.sub !== 'string' || !raw.sub) return null;
+  const user = { sub: raw.sub };
+  const name = cleanText(raw.name, 60);
+  if (name) user.name = name;
+  const email = cleanText(raw.email, 120);
+  if (email) user.email = email;
+  const picture = cleanPicture(raw.picture);
+  if (picture) user.picture = picture;
+  return user;
+}
+
+async function readSessionUser(request, env) {
+  const raw = getCookie(request, SESSION_COOKIE);
+  if (!raw) return null;
+  const value = await verifyValue(env, raw);
+  if (!value) return null;
+  try {
+    const payload = JSON.parse(textFromB64url(value));
+    if (!payload || typeof payload.exp !== 'number' || payload.exp < Date.now()) return null;
+    return normalizeUser(payload);
+  } catch {
+    return null;
+  }
+}
+
+async function sessionCookie(env, user) {
+  const payload = b64urlFromText(
+    JSON.stringify({
+      sub: user.sub,
+      name: user.name || '',
+      email: user.email || '',
+      picture: user.picture || '',
+      exp: Date.now() + SESSION_MAX_AGE * 1000,
+    }),
+  );
+  const signed = await signValue(env, payload);
+  return `${SESSION_COOKIE}=${signed}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_MAX_AGE}`;
+}
+
+/** Signed in with the new OAuth session, or with an older account session. */
+async function getAnyUser(request, env, auth) {
+  const fresh = await readSessionUser(request, env);
+  if (fresh) return fresh;
+  if (!auth) return null;
+  const legacy = await auth.getUser(request).catch(() => null);
+  return normalizeUser(legacy);
+}
+
+function withCookies(location, cookies, status = 303) {
+  const headers = new Headers();
+  headers.set('location', location);
+  headers.set('cache-control', 'no-store');
+  for (const cookie of cookies) headers.append('set-cookie', cookie);
+  return new Response(null, { status, headers });
+}
+
+function providerReady(env, provider) {
+  if (provider === 'google') return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+  if (provider === 'github') return Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET);
+  return false;
+}
+
+async function startOAuth(request, env, provider) {
+  const url = new URL(request.url);
+  const returnTo = safeReturnTo(url.searchParams.get('returnTo'));
+  if (!providerReady(env, provider)) {
+    return withCookies(`/signin?returnTo=${encodeURIComponent(returnTo)}&error=${provider}_setup`, []);
+  }
+  const appOrigin = env.APP_ORIGIN || url.origin;
+  const redirectUri = `${appOrigin}/auth/${provider}/callback`;
+  const state = b64url(crypto.getRandomValues(new Uint8Array(24)));
+  const sealed = await signValue(
+    env,
+    b64urlFromText(JSON.stringify({ s: state, r: returnTo, p: provider, exp: Date.now() + 600_000 })),
+  );
+  const oauthCookie = `${OAUTH_COOKIE}=${sealed}; Path=/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=600`;
+  let target;
+  if (provider === 'google') {
+    const params = new URLSearchParams({
+      client_id: env.GOOGLE_CLIENT_ID,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: 'openid email profile',
+      state,
+      prompt: 'select_account',
+    });
+    target = `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`;
+  } else {
+    const params = new URLSearchParams({
+      client_id: env.GITHUB_CLIENT_ID,
+      redirect_uri: redirectUri,
+      scope: 'read:user user:email',
+      state,
+    });
+    target = `https://github.com/login/oauth/authorize?${params.toString()}`;
+  }
+  return withCookies(target, [oauthCookie], 302);
+}
+
+async function fetchJson(url, init) {
+  const response = await fetch(url, init);
+  if (!response.ok) throw new Error(`Provider answered ${response.status}.`);
+  return response.json();
+}
+
+async function finishOAuth(request, env, provider) {
+  const url = new URL(request.url);
+  const appOrigin = env.APP_ORIGIN || url.origin;
+  const clearOauth = `${OAUTH_COOKIE}=; Path=/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+  const failed = (code) => withCookies(`/signin?returnTo=${encodeURIComponent('/#settings')}&error=${code}`, [clearOauth]);
+  const state = url.searchParams.get('state') || '';
+  const code = url.searchParams.get('code') || '';
+  const raw = getCookie(request, OAUTH_COOKIE);
+  if (!raw || !code || !state) return failed(url.searchParams.get('error') ? 'cancelled' : 'provider_failed');
+  const verified = await verifyValue(env, raw);
+  if (!verified) return failed('state');
+  let saved;
+  try {
+    saved = JSON.parse(textFromB64url(verified));
+  } catch {
+    return failed('state');
+  }
+  if (!saved || saved.s !== state || saved.p !== provider || typeof saved.exp !== 'number' || Date.now() > saved.exp) {
+    return failed('state');
+  }
+  if (!providerReady(env, provider)) return failed(`${provider}_setup`);
+  const redirectUri = `${appOrigin}/auth/${provider}/callback`;
+  let user = null;
+  try {
+    if (provider === 'google') {
+      const token = await fetchJson('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+        body: new URLSearchParams({
+          code,
+          client_id: env.GOOGLE_CLIENT_ID,
+          client_secret: env.GOOGLE_CLIENT_SECRET,
+          redirect_uri: redirectUri,
+          grant_type: 'authorization_code',
+        }).toString(),
+      });
+      if (!token || typeof token.access_token !== 'string') throw new Error('No access token.');
+      const info = await fetchJson('https://openidconnect.googleapis.com/v1/userinfo', {
+        headers: { authorization: `Bearer ${token.access_token}` },
+      });
+      user = normalizeUser({
+        sub: `google:${info.sub}`,
+        name: info.name || info.email || 'Oninon user',
+        email: info.email || '',
+        picture: info.picture || '',
+      });
+    } else {
+      const token = await fetchJson('https://github.com/login/oauth/access_token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({
+          client_id: env.GITHUB_CLIENT_ID,
+          client_secret: env.GITHUB_CLIENT_SECRET,
+          code,
+          redirect_uri: redirectUri,
+        }),
+      });
+      if (!token || typeof token.access_token !== 'string') throw new Error('No access token.');
+      const authHeaders = {
+        authorization: `Bearer ${token.access_token}`,
+        accept: 'application/vnd.github+json',
+        'user-agent': 'Oninon',
+      };
+      const profile = await fetchJson('https://api.github.com/user', { headers: authHeaders });
+      let email = typeof profile.email === 'string' ? profile.email : '';
+      if (!email) {
+        const emails = await fetchJson('https://api.github.com/user/emails', { headers: authHeaders }).catch(() => []);
+        const primary = Array.isArray(emails) ? emails.find((entry) => entry && entry.primary && entry.verified) : null;
+        if (primary && typeof primary.email === 'string') email = primary.email;
+      }
+      user = normalizeUser({
+        sub: `github:${profile.id}`,
+        name: profile.name || profile.login || 'Oninon user',
+        email,
+        picture: profile.avatar_url || '',
+      });
+    }
+  } catch {
+    return failed('provider_failed');
+  }
+  if (!user) return failed('provider_failed');
+  const session = await sessionCookie(env, user);
+  return withCookies(safeReturnTo(saved.r), [clearOauth, session]);
+}
+
+async function handleSignOut(request, env, auth) {
+  const url = new URL(request.url);
+  let returnTo = safeReturnTo(url.searchParams.get('returnTo'));
+  if (request.method !== 'POST') return withCookies(returnTo, []);
+  if (!isTrustedWrite(request, env)) return new Response('This request is not allowed.', { status: 403 });
+  try {
+    const text = await request.text();
+    const wanted = new URLSearchParams(text).get('returnTo');
+    if (wanted) returnTo = safeReturnTo(wanted);
+  } catch {
+    // Use the default return path.
+  }
+  const cleared = `${SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+  const legacy = auth ? await auth.getUser(request).catch(() => null) : null;
+  if (legacy) {
+    // Older account session: finish sign-out with a same-origin form POST.
+    const escaped = returnTo.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Signing out…</title></head><body><form id="legacy-signout" method="post" action="/auth/freebuff/signout"><input type="hidden" name="returnTo" value="${escaped}"><button type="submit">Sign out</button></form><script>document.getElementById('legacy-signout').submit();</script></body></html>`;
+    const headers = new Headers({
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'set-cookie': cleared,
+    });
+    return new Response(html, { headers });
+  }
+  return withCookies(returnTo, [cleared]);
+}
+
+/** Oninon-branded sign-in page with real Google and GitHub buttons. */
+function signInPage(returnTo, error) {
+  const safe = safeReturnTo(returnTo);
+  const query = encodeURIComponent(safe);
+  const googleUrl = `/auth/google/start?returnTo=${query}`;
+  const githubUrl = `/auth/github/start?returnTo=${query}`;
+  const errors = {
+    google_setup: 'Google sign-in is not set up on this server yet. Try GitHub, or try again later.',
+    github_setup: 'GitHub sign-in is not set up on this server yet. Try Google, or try again later.',
+    provider_failed: 'Sign-in did not finish. Please try again.',
+    cancelled: 'Sign-in was cancelled.',
+    state: 'The sign-in page expired. Please try again.',
+  };
+  const alert = error && errors[error] ? `<p class="alert" role="alert">${errors[error]}</p>` : '';
+  // Real Google G in one colour (black on the white button).
   const googleMark =
-    '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 12h9M12 3a9 9 0 0 1 8 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M12 21a9 9 0 0 1-8-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+    '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"/><path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/></svg>';
   const githubMark =
     '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.6 9.6 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.69-4.57 4.94.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg>';
   return `<!doctype html>
@@ -515,6 +830,7 @@ h1{margin:0 0 8px;font-family:Georgia,"Times New Roman",serif;font-size:32px;fon
 .provider.primary:hover{background:#fff}
 .provider.secondary{background:transparent;color:#f4f4f5;border:1px solid rgba(255,255,255,.22)}
 .provider.secondary:hover{border-color:rgba(255,255,255,.5);background:rgba(255,255,255,.05)}
+.alert{margin:0 0 16px;padding:10px 12px;border:1px solid rgba(255,255,255,.18);border-radius:10px;background:rgba(255,255,255,.06);color:#e4e4e7;font-size:12.5px;line-height:1.5}
 .note{margin:18px 0 0;color:#71717a;font-size:11.5px;line-height:1.55}
 .back{display:inline-block;margin-top:18px;color:#a1a1aa;font-size:12.5px;text-decoration:none}
 .back:hover{color:#f4f4f5}
@@ -525,9 +841,10 @@ h1{margin:0 0 8px;font-family:Georgia,"Times New Roman",serif;font-size:32px;fon
   <div class="brand"><span class="mark" aria-hidden="true">O</span><span>Oninon</span></div>
   <h1>Sign in</h1>
   <p class="sub">Sign in to Oninon to share scenes in the Community.</p>
-  <a class="provider primary" href="${continueUrl}">${googleMark}Continue with Google</a>
-  <a class="provider secondary" href="${continueUrl}">${githubMark}Continue with GitHub</a>
-  <p class="note">You will go to a secure sign-in page for the provider you choose. Oninon never sees your password.</p>
+  ${alert}
+  <a class="provider primary" href="${googleUrl}">${googleMark}Continue with Google</a>
+  <a class="provider secondary" href="${githubUrl}">${githubMark}Continue with GitHub</a>
+  <p class="note">Google and GitHub sign you in on their own secure page. Oninon never sees your password.</p>
   <a class="back" href="/#settings">← Back to Oninon</a>
 </main>
 </body>
@@ -538,15 +855,38 @@ async function handleRequest(request, env, auth) {
   const url = new URL(request.url);
   const path = url.pathname;
   if (path.startsWith('/api/')) return handleApi(request, env, auth);
-  if ((path === '/signin' || path === '/login') && (request.method === 'GET' || request.method === 'HEAD')) {
-    return new Response(request.method === 'HEAD' ? null : signInPage(url.searchParams.get('returnTo')), {
+
+  if ((path === '/auth/google/start' || path === '/auth/github/start') && request.method === 'GET') {
+    return startOAuth(request, env, path.includes('/google/') ? 'google' : 'github');
+  }
+  if ((path === '/auth/google/callback' || path === '/auth/github/callback') && request.method === 'GET') {
+    return finishOAuth(request, env, path.includes('/google/') ? 'google' : 'github');
+  }
+  if (path === '/auth/session' && request.method === 'GET') {
+    const user = await getAnyUser(request, env, auth);
+    return new Response(JSON.stringify({ user }), {
       headers: {
-        'content-type': 'text/html; charset=utf-8',
-        'cache-control': 'no-store',
-        'x-frame-options': 'DENY',
-        'referrer-policy': 'same-origin',
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'private, no-store',
+        'access-control-allow-origin': '*',
       },
     });
+  }
+  if (path === '/auth/signout') {
+    return handleSignOut(request, env, auth);
+  }
+  if ((path === '/signin' || path === '/login') && (request.method === 'GET' || request.method === 'HEAD')) {
+    return new Response(
+      request.method === 'HEAD' ? null : signInPage(url.searchParams.get('returnTo'), url.searchParams.get('error')),
+      {
+        headers: {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'no-store',
+          'x-frame-options': 'DENY',
+          'referrer-policy': 'same-origin',
+        },
+      },
+    );
   }
   return env.ASSETS.fetch(request);
 }

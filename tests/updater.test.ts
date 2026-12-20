@@ -324,7 +324,9 @@ describe('forced update controller', () => {
       },
     });
     const final = await controller.run();
-    expect(final).toMatchObject({ status: 'error', message: 'ditto failed' });
+    expect(final.status).toBe('error');
+    expect(final.message).toContain('downloaded, but it could not be installed');
+    expect(final.message).toContain('ditto failed');
   });
 
   it('does not touch the network when updates are disabled (dev and tests)', async () => {

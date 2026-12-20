@@ -328,7 +328,12 @@ async function installUpdate(options) {
     if (relaunch) {
       const args = replaced ? [] : ['--appimage-extract-and-run'];
       if (!replaced) await fsp.chmod(filePath, 0o755).catch(() => undefined);
-      const child = spawnImpl(launchTarget, args, { detached: true, stdio: 'ignore', env: { ...process.env } });
+      // Wait two seconds so the old process exits first and the single-instance lock is free.
+      const child = spawnImpl('/bin/sh', ['-c', 'sleep 2; exec "$@"', 'sh', launchTarget, ...args], {
+        detached: true,
+        stdio: 'ignore',
+        env: { ...process.env },
+      });
       if (child && typeof child.unref === 'function') child.unref();
     }
     return { ok: true };
@@ -343,7 +348,12 @@ async function installUpdate(options) {
     if (!executable) throw new Error('The update package did not contain the Oninon app.');
     await fsp.chmod(executable, 0o755).catch(() => undefined);
     if (relaunch) {
-      const child = spawnImpl(executable, [], { detached: true, stdio: 'ignore', env: { ...process.env } });
+      // Wait two seconds so the old process exits first and the single-instance lock is free.
+      const child = spawnImpl('/bin/sh', ['-c', 'sleep 2; exec "$@"', 'sh', executable], {
+        detached: true,
+        stdio: 'ignore',
+        env: { ...process.env },
+      });
       if (child && typeof child.unref === 'function') child.unref();
     }
     return { ok: true };
@@ -469,17 +479,27 @@ function createUpdateController(options) {
 
       setState({ status: 'installing', progress: 0.95, message: `Installing Oninon ${latestVersion}…` });
       const installer = typeof installImpl === 'function' ? installImpl : installUpdate;
-      await installer({
-        kind,
-        filePath,
-        version: latestVersion,
-        relaunch: Boolean(getRelaunch()),
-        platform,
-        arch,
-        executablePath,
-        appImagePath,
-        spawnImpl,
-      });
+      try {
+        await installer({
+          kind,
+          filePath,
+          version: latestVersion,
+          relaunch: Boolean(getRelaunch()),
+          platform,
+          arch,
+          executablePath,
+          appImagePath,
+          spawnImpl,
+        });
+      } catch (error) {
+        // The download worked, so do not call this an offline problem.
+        const reason = error && error.message ? String(error.message).slice(0, 140) : 'unknown error';
+        return setState({
+          status: 'error',
+          progress: 0,
+          message: `Oninon ${latestVersion} downloaded, but it could not be installed: ${reason}. Press Retry.`,
+        });
+      }
       return setState({
         status: 'installing',
         progress: 1,
