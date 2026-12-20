@@ -103,7 +103,8 @@ jobs:
           $archive = Join-Path $PWD "release\oninon-$version-win-x64.rar"
           Push-Location 'release\win-unpacked'
           try {
-            & $rar a -ma4 -idq -r $archive '*'
+            # Use the default RAR5 format; Windows 11 tar.exe (libarchive 3.4+) opens it.
+            & $rar a -idq -r $archive '*'
             if ($LASTEXITCODE -ne 0) { throw "rar failed with exit code $LASTEXITCODE" }
           } finally {
             Pop-Location
