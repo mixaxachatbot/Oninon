@@ -21,6 +21,13 @@ const { pipeline } = require('stream/promises');
 const REPOS = ['mixaxachatbot/Oninon', 'mixaxachatbot/backround-maker'];
 const NOT_FOUND_MESSAGE = "Can't reach the update server. Check your internet connection, then press Retry.";
 const CHECK_TIMEOUT_MS = 15000;
+// A release that is still being worked on says so in its notes. Oninon waits until the
+// notes switch to the released text before it downloads or installs that version.
+const WORKING_RELEASE_PATTERN = /Until I release|stay tuned|Not released yet/i;
+const READY_MARKER_PATTERN = /oninon-release-status:\s*released/i;
+const WORKING_MARKER_PATTERN = /oninon-release-status:\s*working/i;
+// Default per-user install folder of the Windows setup (nsis, oneClick: false).
+const WINDOWS_INSTALLED_EXE = '%LOCALAPPDATA%\\Programs\\oninon\\oninon.exe';
 
 /** Parse "v1.2.3" or "1.2" into [major, minor, patch]. Invalid values return null. */
 function parseVersion(value) {
@@ -41,6 +48,20 @@ function compareVersions(a, b) {
     if (left[index] !== right[index]) return left[index] > right[index] ? 1 : -1;
   }
   return 0;
+}
+
+/**
+ * True only when the release is fully published. A release whose notes still say
+ * "Until I release ... (soon) stay tuned" is still being built and must not update the app.
+ */
+function isReleaseReady(release) {
+  if (!release) return false;
+  if (release.ready === false) return false;
+  const body = typeof release.body === 'string' ? release.body : '';
+  if (WORKING_MARKER_PATTERN.test(body)) return false;
+  if (READY_MARKER_PATTERN.test(body)) return true;
+  if (WORKING_RELEASE_PATTERN.test(body)) return false;
+  return true;
 }
 
 /** Pick the update file for this computer from a GitHub release asset list. */
@@ -171,19 +192,27 @@ async function fetchLatestRelease(fetchImpl) {
         throw new Error(`The update server answered ${response ? response.status : 'with no answer'}.`);
       }
       let tag = '';
+      let html = '';
       const finalUrl = response && typeof response.url === 'string' ? response.url : '';
       const fromUrl = finalUrl.match(/\/releases\/tag\/(v?\d[^/?#]*)/i);
       if (fromUrl) tag = fromUrl[1];
-      if (!tag && response && response.ok && typeof response.text === 'function') {
-        const html = await response.text();
-        const fromHtml = String(html).match(/\/releases\/tag\/(v?\d[^"?#<]*)/);
-        if (fromHtml) tag = fromHtml[1];
+      if (response && response.ok && typeof response.text === 'function') {
+        try {
+          html = String(await response.text());
+        } catch {
+          html = '';
+        }
+        if (!tag) {
+          const fromHtml = html.match(/\/releases\/tag\/(v?\d[^"?#<]*)/);
+          if (fromHtml) tag = fromHtml[1];
+        }
       }
       const version = String(tag).trim().replace(/^v/i, '');
       if (!parseVersion(version)) {
         throw new Error('The update server sent an unexpected answer.');
       }
-      return { tag_name: `v${version}`, assets: fallbackAssets(repo, version) };
+      const working = WORKING_MARKER_PATTERN.test(html) || WORKING_RELEASE_PATTERN.test(html);
+      return { tag_name: `v${version}`, assets: fallbackAssets(repo, version), ready: !working };
     } catch (error) {
       lastError = error;
     }
@@ -277,8 +306,18 @@ async function installUpdate(options) {
   } = options;
 
   if (kind === 'nsis') {
-    const exe = executablePath ? ` & start "" "${executablePath}"` : '';
-    const command = `ping -n 2 127.0.0.1 >nul & "${filePath}" /S${relaunch ? exe : ''}`;
+    // Silent setup (/S) installs for the current user without a window. Wait about
+    // 3 seconds first so this app can exit and release its files. Relaunching is a
+    // separate step: an old portable copy runs from a temp folder that is deleted
+    // when it exits, so start the installed app when it exists and fall back to
+    // the current executable path otherwise.
+    let launch = '';
+    if (relaunch) {
+      launch = executablePath
+        ? ` & if exist "${WINDOWS_INSTALLED_EXE}" (start "" "${WINDOWS_INSTALLED_EXE}") else (start "" "${executablePath}")`
+        : ` & if exist "${WINDOWS_INSTALLED_EXE}" start "" "${WINDOWS_INSTALLED_EXE}"`;
+    }
+    const command = `ping -n 4 127.0.0.1 >nul & "${filePath}" /S${launch}`;
     const child = spawnImpl('cmd.exe', ['/d', '/s', '/c', command], {
       detached: true,
       stdio: 'ignore',
@@ -384,6 +423,7 @@ function createUpdateController(options) {
     currentVersion,
     latestVersion: null,
     progress: enabled ? 0 : 1,
+    pendingRelease: false,
     message: '',
   };
   let task = null;
@@ -406,25 +446,53 @@ function createUpdateController(options) {
 
   async function runInternal() {
     if (!enabled) return getState();
-    setState({ status: 'checking', progress: 0, message: 'Looking for a newer version of Oninon…' });
+    // While a newer version is still marked Working the app stays usable. Check again
+    // quietly (no blocking update screen) until the release is fully published.
+    const quiet = state.status === 'current' && Boolean(state.pendingRelease);
+    if (!quiet) {
+      setState({
+        status: 'checking',
+        progress: 0,
+        pendingRelease: false,
+        message: 'Looking for a newer version of Oninon…',
+      });
+    }
 
     let release;
     try {
       release = await fetchLatestRelease(fetchImpl);
     } catch (error) {
-      return setState({ status: 'error', progress: 0, message: friendlyError(error) });
+      // A failed quiet re-check keeps the working app open; the next check tries again.
+      if (quiet) return getState();
+      return setState({ status: 'error', progress: 0, pendingRelease: false, message: friendlyError(error) });
     }
 
     const latestVersion = String(release.tag_name || '').trim().replace(/^v/i, '');
     if (!parseVersion(latestVersion)) {
-      return setState({ status: 'error', progress: 0, message: 'The update server sent a version Oninon cannot read. Press Retry.' });
+      if (quiet) return getState();
+      return setState({
+        status: 'error',
+        progress: 0,
+        pendingRelease: false,
+        message: 'The update server sent a version Oninon cannot read. Press Retry.',
+      });
     }
     if (compareVersions(latestVersion, currentVersion) <= 0) {
       return setState({
         status: 'current',
         latestVersion,
         progress: 1,
+        pendingRelease: false,
         message: `Oninon ${currentVersion} is up to date.`,
+      });
+    }
+    if (!isReleaseReady(release)) {
+      return setState({
+        status: 'current',
+        latestVersion,
+        progress: 1,
+        pendingRelease: true,
+        message: `Oninon ${latestVersion} is not released yet. Oninon stays on ${currentVersion} and updates when the release is ready.`,
       });
     }
 
@@ -449,6 +517,7 @@ function createUpdateController(options) {
       status: 'available',
       latestVersion,
       progress: 0.02,
+      pendingRelease: false,
       message: `Oninon ${latestVersion} is ready. The update starts on its own.`,
     });
 
@@ -583,6 +652,7 @@ module.exports = {
   friendlyError,
   installUpdate,
   isLoginLaunch,
+  isReleaseReady,
   parseVersion,
   registerAutoStart,
   selectAsset,

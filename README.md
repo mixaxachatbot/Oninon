@@ -215,6 +215,8 @@ The renderer tests run every preset at multiple sizes and times against a strict
 
 The release workflow takes the version from `package.json` (next patch number on every push, for example `v1.1.2` or `v1.0.11`) and writes the current version line above and the list below on every update. Each release note has one changelog list and a short status message that always says **Working**. While the release files are still uploading it says: *Until I release vX.Y.Z (soon) stay tuned or when released update Oninon either by downloading or auto updating in the app itself.* When all files are attached it says: *Get vX.Y.Z or auto update in Oninon.*
 
+Oninon only updates to a version whose release note is released (the app ignores a newer version that still says *Until I release ... stay tuned* and checks again quietly every 20 seconds until it changes). On Windows the update file is the setup installer (`oninon-<version>-win-x64.exe`, silent `/S` install for the current user). After the silent install Oninon starts the installed app from `%LOCALAPPDATA%\Programs\oninon\oninon.exe`, so a copy that was started from the old single-file build (a temporary folder) still ends up on the new installed version.
+
 <!-- changelog:start -->
 - **v1.1.1** (2026-12-20) — **Working**. Get v1.1.1 or auto update in Oninon.
   - Fix Windows live wallpaper, restore wallpaper on quit, add five music tracks, mute scenes with paper texture, use Wor...
