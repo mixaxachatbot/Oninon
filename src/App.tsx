@@ -1,6 +1,15 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import { LoaderCircle } from 'lucide-react';
-import type { AppInfo, Asset, Scene, UpdateState, WallpaperState } from './types';
+import type { AppInfo, Asset, ExportOptions, Scene, UpdateState, WallpaperState } from './types';
 import { PRESETS } from './data/presets';
 import { bridge, isDesktopApp } from './lib/bridge';
 import {
@@ -79,6 +88,20 @@ function sceneContentKey(scene: Scene): string {
 
 const PAGES: Page[] = ['explore', 'community', 'studio', 'library', 'errors', 'settings'];
 
+const SPARK_COLORS = ['var(--accent)', '#ffffff', '#ffd166', '#7fe7ff', '#ff8fc7', '#b6ff8a'];
+const SPARKS = Array.from({ length: 22 }, (_, index) => {
+  const angle = (Math.PI * 2 * index) / 22 + (index % 3) * 0.12;
+  const distance = 150 + ((index * 37) % 150);
+  return {
+    dx: Math.round(Math.cos(angle) * distance),
+    dy: Math.round(Math.sin(angle) * distance - 40),
+    rot: (index * 67) % 360,
+    delay: (index % 5) * 28,
+    size: 5 + (index % 4) * 1.5,
+    color: SPARK_COLORS[index % SPARK_COLORS.length],
+  };
+});
+
 function pageFromHash(): Page {
   const hash = window.location.hash.replace(/^#\/?/, '').split('?')[0] as Page;
   return PAGES.includes(hash) ? hash : 'explore';
@@ -102,6 +125,8 @@ export function App() {
     name: '',
   });
   const [applyingKey, setApplyingKey] = useState<string | null>(null);
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
+  const [burst, setBurst] = useState(0);
   const [exporting, setExporting] = useState(false);
   const [stoppingLive, setStoppingLive] = useState(false);
   const [update, setUpdate] = useState<UpdateState | null>(null);
@@ -374,6 +399,7 @@ export function App() {
         if (nextState) setWallpaperState(nextState);
 
         if (result.ok) {
+          if (settings.motion !== 'reduced') setBurst((count) => count + 1);
           const liveOn = result.mode === 'live';
           const savedFile = result.method === 'browser-download' || result.method === 'chromeos-png';
           let title = liveOn ? 'Live desktop is on' : 'Wallpaper set';
@@ -399,7 +425,7 @@ export function App() {
         setApplyingKey((current) => (current === key ? null : current));
       }
     },
-    [assetUrls, pushToast, sceneAssetMap, settings.mode, settings.quality],
+    [assetUrls, pushToast, sceneAssetMap, settings.mode, settings.motion, settings.quality],
   );
 
   const handleApplyPreset = useCallback(
@@ -437,6 +463,7 @@ export function App() {
         const nextState = await bridge.getState().catch(() => null);
         if (nextState) setWallpaperState(nextState);
         if (result.ok) {
+          if (settings.motion !== 'reduced') setBurst((count) => count + 1);
           const downloaded = !isDesktopApp || result.method === 'browser-download';
           const savedForChromebook = result.method === 'chromeos-png';
           pushToast({
@@ -461,45 +488,152 @@ export function App() {
         setApplyingKey((current) => (current === key ? null : current));
       }
     },
-    [pushToast, settings.quality],
+    [pushToast, settings.motion, settings.quality],
   );
 
   const handleExport = useCallback(
-    async (timeSeconds: number) => {
-      if (!draft || exporting) return;
+    async (timeSeconds: number, options?: ExportOptions): Promise<boolean> => {
+      if (!draft || exporting) return false;
+      const format = options?.format ?? 'png';
+      const size = options?.size ?? settings.quality;
+      const quality = options?.quality ?? 0.92;
       setExporting(true);
       try {
-        const [width, height] = QUALITY_SIZES[settings.quality];
-        const { renderSceneToDataURL } = await import('./lib/renderStill');
-        const pngDataUrl = await renderSceneToDataURL(
+        const [width, height] = QUALITY_SIZES[size];
+        const { renderSceneToExport } = await import('./lib/renderStill');
+        const rendered = await renderSceneToExport(
           draft,
           assetUrls,
           width,
           height,
           timeSeconds,
+          format,
+          quality,
         );
-        const fileName = `${sanitizeFileName(draft.name.trim() || 'wallpaper')}.png`;
-        const result = await bridge.exportImage({ pngDataUrl, suggestedName: fileName });
+        const fileName = `${sanitizeFileName(draft.name.trim() || 'wallpaper')}.${rendered.extension}`;
+        const result = await bridge.exportImage({
+          pngDataUrl: rendered.dataUrl,
+          suggestedName: fileName,
+        });
         if (result.ok) {
+          const savedFormat =
+            rendered.format === 'jpeg' ? 'JPG' : rendered.format === 'webp' ? 'WebP' : 'PNG';
           pushToast({
             kind: 'success',
-            title: 'Wallpaper exported',
-            detail: result.path ? `Saved to ${result.path}` : result.message ?? 'Your PNG is ready.',
+            title: `${savedFormat} exported`,
+            detail: result.path ? `Saved to ${result.path}` : result.message ?? 'Your image is ready.',
           });
-        } else if (!result.canceled) {
+          if (settings.motion !== 'reduced') setBurst((count) => count + 1);
+          return true;
+        }
+        if (!result.canceled) {
           pushToast({
             kind: 'error',
             title: 'Export failed',
             detail: result.message ?? 'The image could not be saved.',
           });
         }
+        return false;
       } catch (error) {
         pushToast({ kind: 'error', title: 'Export failed', detail: errorMessage(error) });
+        return false;
       } finally {
         setExporting(false);
       }
     },
-    [assetUrls, draft, exporting, pushToast, settings.quality],
+    [assetUrls, draft, exporting, pushToast, settings.mode, settings.motion, settings.quality],
+  );
+
+  const downloadSceneInternal = useCallback(
+    async (scene: Scene, key: string, timeSeconds?: number) => {
+      setDownloadingKey(key);
+      try {
+        const [width, height] = QUALITY_SIZES[settings.quality];
+        const { renderSceneToExport } = await import('./lib/renderStill');
+        const rendered = await renderSceneToExport(
+          scene,
+          assetUrls,
+          width,
+          height,
+          timeSeconds,
+          'png',
+          1,
+        );
+        const fileName = `${sanitizeFileName(scene.name.trim() || 'wallpaper')}.${rendered.extension}`;
+        const result = await bridge.exportImage({
+          pngDataUrl: rendered.dataUrl,
+          suggestedName: fileName,
+        });
+        if (result.ok) {
+          pushToast({
+            kind: 'success',
+            title: 'PNG saved',
+            detail: result.path ? `Saved to ${result.path}` : result.message ?? 'Your PNG is ready.',
+          });
+        } else if (!result.canceled) {
+          pushToast({
+            kind: 'error',
+            title: 'Download failed',
+            detail: result.message ?? 'The image could not be saved.',
+          });
+        }
+      } catch (error) {
+        pushToast({ kind: 'error', title: 'Download failed', detail: errorMessage(error) });
+      } finally {
+        setDownloadingKey((current) => (current === key ? null : current));
+      }
+    },
+    [assetUrls, pushToast, settings.quality],
+  );
+
+  const handleDownloadPreset = useCallback(
+    (preset: Scene) => {
+      void downloadSceneInternal(preset, `download:preset:${preset.id}`, startTimeForScene(preset));
+    },
+    [downloadSceneInternal],
+  );
+
+  const handleDownloadSavedScene = useCallback(
+    (scene: Scene) => {
+      void downloadSceneInternal(scene, `download:scene:${scene.id}`);
+    },
+    [downloadSceneInternal],
+  );
+
+  const handleDownloadAsset = useCallback(
+    async (asset: Asset) => {
+      const key = `download:asset:${asset.id}`;
+      setDownloadingKey(key);
+      try {
+        const [width, height] = QUALITY_SIZES[settings.quality];
+        const { renderImageToExport } = await import('./lib/renderStill');
+        const rendered = await renderImageToExport(asset.dataUrl, width, height, 'png', 1);
+        const name = asset.name.replace(/\.[a-z0-9]{1,8}$/i, '').trim() || 'wallpaper';
+        const fileName = `${sanitizeFileName(name)}.${rendered.extension}`;
+        const result = await bridge.exportImage({
+          pngDataUrl: rendered.dataUrl,
+          suggestedName: fileName,
+        });
+        if (result.ok) {
+          pushToast({
+            kind: 'success',
+            title: 'PNG saved',
+            detail: result.path ? `Saved to ${result.path}` : result.message ?? 'Your PNG is ready.',
+          });
+        } else if (!result.canceled) {
+          pushToast({
+            kind: 'error',
+            title: 'Download failed',
+            detail: result.message ?? 'The image could not be saved.',
+          });
+        }
+      } catch (error) {
+        pushToast({ kind: 'error', title: 'Download failed', detail: errorMessage(error) });
+      } finally {
+        setDownloadingKey((current) => (current === key ? null : current));
+      }
+    },
+    [pushToast, settings.quality],
   );
 
   const handleStopLive = useCallback(async () => {
@@ -557,61 +691,87 @@ export function App() {
       <main className="main-scroll" ref={mainRef}>
         <div className="scroll-progress" ref={progressRef} aria-hidden="true" />
         <Suspense fallback={<PageLoading />}>
-          {pageNeedsLibrary && !ready ? (
-            <PageLoading />
-          ) : (
-            <>
-              {page === 'explore' ? (
-                <ExplorePage
-                  applyingKey={applyingKey}
-                  hasLibraryItems={scenes.length + assets.length > 0}
-                  onOpenStudio={handleOpenStudio}
-                  onCreateBlank={openBlank}
-                  onCustomizePreset={openPreset}
-                  onApplyPreset={handleApplyPreset}
-                  onOpenLibrary={() => setPage('library')}
-                />
-              ) : null}
-              {page === 'studio' && draft ? (
-                <StudioPage
-                  draft={draft}
-                  baseline={baseline}
-                  savedId={savedId}
-                  dirty={dirty}
-                  draftKey={draftKey}
-                  applying={applyingKey === 'studio'}
-                  exporting={exporting}
-                  onUpdate={updateDraft}
-                  onReset={handleReset}
-                  onSave={() => void handleSave()}
-                  onApply={handleApplyStudio}
-                  onExport={(timeSeconds) => void handleExport(timeSeconds)}
-                />
-              ) : null}
-              {page === 'library' ? (
-                <LibraryPage
-                  applyingKey={applyingKey}
-                  onCreateBlank={openBlank}
-                  onOpenScene={openSavedScene}
-                  onUseAsset={openAssetInStudio}
-                  onApplyScene={handleApplySavedScene}
-                  onApplyAsset={(asset) => void handleApplyAsset(asset)}
-                />
-              ) : null}
-              {page === 'community' ? <CommunityPage onOpenScene={openCommunityScene} /> : null}
-              {page === 'errors' ? <ErrorsPage info={info} currentPage={page} /> : null}
-              {page === 'settings' ? (
-                <SettingsPage
-                  info={info}
-                  onShowIntro={() => setIntroOpen(true)}
-                  onOpenErrors={() => setPage('errors')}
-                />
-              ) : null}
-            </>
-          )}
+          <div className="page-swap" key={page}>
+            {pageNeedsLibrary && !ready ? (
+              <PageLoading />
+            ) : (
+              <>
+                {page === 'explore' ? (
+                  <ExplorePage
+                    applyingKey={applyingKey}
+                    downloadingKey={downloadingKey}
+                    hasLibraryItems={scenes.length + assets.length > 0}
+                    onOpenStudio={handleOpenStudio}
+                    onCreateBlank={openBlank}
+                    onCustomizePreset={openPreset}
+                    onApplyPreset={handleApplyPreset}
+                    onDownloadPreset={handleDownloadPreset}
+                    onOpenLibrary={() => setPage('library')}
+                  />
+                ) : null}
+                {page === 'studio' && draft ? (
+                  <StudioPage
+                    draft={draft}
+                    baseline={baseline}
+                    savedId={savedId}
+                    dirty={dirty}
+                    draftKey={draftKey}
+                    applying={applyingKey === 'studio'}
+                    exporting={exporting}
+                    onUpdate={updateDraft}
+                    onReset={handleReset}
+                    onSave={() => void handleSave()}
+                    onApply={handleApplyStudio}
+                    onExport={handleExport}
+                  />
+                ) : null}
+                {page === 'library' ? (
+                  <LibraryPage
+                    applyingKey={applyingKey}
+                    downloadingKey={downloadingKey}
+                    onCreateBlank={openBlank}
+                    onOpenScene={openSavedScene}
+                    onUseAsset={openAssetInStudio}
+                    onApplyScene={handleApplySavedScene}
+                    onApplyAsset={(asset) => void handleApplyAsset(asset)}
+                    onDownloadScene={handleDownloadSavedScene}
+                    onDownloadAsset={(asset) => void handleDownloadAsset(asset)}
+                  />
+                ) : null}
+                {page === 'community' ? <CommunityPage onOpenScene={openCommunityScene} /> : null}
+                {page === 'errors' ? <ErrorsPage info={info} currentPage={page} /> : null}
+                {page === 'settings' ? (
+                  <SettingsPage
+                    info={info}
+                    onShowIntro={() => setIntroOpen(true)}
+                    onOpenErrors={() => setPage('errors')}
+                  />
+                ) : null}
+              </>
+            )}
+          </div>
         </Suspense>
       </main>
       <Intro open={introOpen} onClose={closeIntro} />
+      {burst > 0 && settings.motion !== 'reduced' ? (
+        <div className="sparkle-burst" key={burst} aria-hidden="true">
+          {SPARKS.map((spark, index) => (
+            <span
+              key={index}
+              style={
+                {
+                  '--dx': `${spark.dx}px`,
+                  '--dy': `${spark.dy}px`,
+                  '--rot': `${spark.rot}deg`,
+                  '--delay': `${spark.delay}ms`,
+                  '--size': `${spark.size}px`,
+                  '--spark-color': spark.color,
+                } as CSSProperties
+              }
+            />
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -39,6 +39,13 @@ export const SCENE_STYLE_LABELS: Record<SceneStyle, string> = {
 
 export type WallpaperMode = 'live' | 'still';
 export type Quality = 1080 | 1440 | 2160;
+export type ExportFormat = 'png' | 'jpeg' | 'webp';
+export interface ExportOptions {
+  format: ExportFormat;
+  size: Quality;
+  /** Compression quality for JPG and WebP, from 0.6 to 1. */
+  quality: number;
+}
 
 export interface WavesEffect {
   enabled: boolean;

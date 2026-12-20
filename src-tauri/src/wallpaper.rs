@@ -83,7 +83,7 @@ pub fn decode_png_data_url(data_url: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-pub fn export_file_name(input: &str) -> String {
+pub fn export_file_name(input: &str, extension: &str) -> String {
     let trimmed = if input.trim().is_empty() { "wallpaper.png" } else { input.trim() };
     let base = trimmed.rsplit(['/', '\\']).next().unwrap_or("wallpaper.png");
     let mut cleaned = String::new();
@@ -102,17 +102,63 @@ pub fn export_file_name(input: &str) -> String {
         }
     }
     let mut cleaned = cleaned.trim().to_string();
-    if cleaned.to_lowercase().ends_with(".png") {
-        cleaned.truncate(cleaned.len() - 4);
+    let lower = cleaned.to_lowercase();
+    for known in [".png", ".jpg", ".jpeg", ".webp"] {
+        if lower.ends_with(known) {
+            cleaned.truncate(cleaned.len() - known.len());
+            break;
+        }
     }
     let cleaned = cleaned.trim_end_matches(['.', ' ']).trim();
     let cleaned: String = cleaned.chars().take(60).collect();
     let cleaned = cleaned.trim();
     if cleaned.is_empty() {
-        "wallpaper.png".to_string()
+        format!("wallpaper.{extension}")
     } else {
-        format!("{cleaned}.png")
+        format!("{cleaned}.{extension}")
     }
+}
+
+/// Decode an exported image: PNG, JPEG or WebP, as a data URL. Returns the bytes and the
+/// canonical file extension for the image type that was decoded.
+pub fn decode_export_data_url(data_url: &str) -> Result<(Vec<u8>, &'static str), String> {
+    const PREFIXES: [(&str, &str); 3] = [
+        ("data:image/png;base64,", "png"),
+        ("data:image/jpeg;base64,", "jpg"),
+        ("data:image/webp;base64,", "webp"),
+    ];
+    let Some((prefix, extension)) = PREFIXES.iter().find(|(prefix, _)| data_url.starts_with(prefix))
+    else {
+        return Err("The wallpaper must be a PNG image.".to_string());
+    };
+    const MAX_BYTES: usize = 64 * 1024 * 1024;
+    let max_length = (MAX_BYTES * 4) / 3 + 64;
+    if data_url.len() > max_length {
+        return Err("The wallpaper image is too large.".to_string());
+    }
+    let base64 = &data_url[prefix.len()..];
+    if base64.is_empty()
+        || !base64
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'+' || byte == b'/' || byte == b'=')
+    {
+        return Err("The wallpaper image data is corrupted.".to_string());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(base64)
+        .map_err(|_| "The wallpaper image data is corrupted.".to_string())?;
+    if bytes.len() > MAX_BYTES {
+        return Err("The wallpaper image is too large.".to_string());
+    }
+    let valid = match *extension {
+        "png" => bytes.len() >= 24 && &bytes[0..4] == b"\x89PNG",
+        "jpg" => bytes.len() >= 4 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff,
+        _ => bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP",
+    };
+    if !valid {
+        return Err("The image data is not valid.".to_string());
+    }
+    Ok((bytes, extension))
 }
 
 pub fn write_wallpaper_file(app: &AppHandle, png_data_url: &str) -> Result<PathBuf, String> {

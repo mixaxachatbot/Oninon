@@ -1,4 +1,4 @@
-import { LoaderCircle, MonitorPlay, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { Download, LoaderCircle, MonitorPlay, SlidersHorizontal, Trash2 } from 'lucide-react';
 import type { Asset, Scene } from '../types';
 import { formatBytes, formatRelativeDate } from '../lib/files';
 import { effectCount, startTimeForScene } from '../lib/scene';
@@ -8,8 +8,10 @@ interface SceneLibraryCardProps {
   scene: Scene;
   assetUrls: Record<string, string>;
   applying: boolean;
+  downloading: boolean;
   onOpen: (scene: Scene) => void;
   onApply: (scene: Scene) => void;
+  onDownload: (scene: Scene) => void;
   onDelete: (scene: Scene) => void;
 }
 
@@ -17,8 +19,10 @@ export function SceneLibraryCard({
   scene,
   assetUrls,
   applying,
+  downloading,
   onOpen,
   onApply,
+  onDownload,
   onDelete,
 }: SceneLibraryCardProps) {
   const layers = effectCount(scene);
@@ -62,6 +66,20 @@ export function SceneLibraryCard({
           <button
             type="button"
             className="icon-btn icon-btn-bordered"
+            onClick={() => onDownload(scene)}
+            disabled={downloading}
+            aria-label={`Download ${scene.name} as PNG`}
+            title="Download PNG"
+          >
+            {downloading ? (
+              <LoaderCircle size={16} className="spin" aria-hidden="true" />
+            ) : (
+              <Download size={16} aria-hidden="true" />
+            )}
+          </button>
+          <button
+            type="button"
+            className="icon-btn icon-btn-bordered"
             onClick={() => onApply(scene)}
             disabled={applying}
             aria-label={`Set ${scene.name} as wallpaper`}
@@ -91,12 +109,22 @@ export function SceneLibraryCard({
 interface AssetCardProps {
   asset: Asset;
   applying: boolean;
+  downloading: boolean;
   onUse: (asset: Asset) => void;
   onApply: (asset: Asset) => void;
+  onDownload: (asset: Asset) => void;
   onDelete: (asset: Asset) => void;
 }
 
-export function AssetCard({ asset, applying, onUse, onApply, onDelete }: AssetCardProps) {
+export function AssetCard({
+  asset,
+  applying,
+  downloading,
+  onUse,
+  onApply,
+  onDownload,
+  onDelete,
+}: AssetCardProps) {
   return (
     <article className="library-card asset-card">
       <div className="asset-thumb">
@@ -117,6 +145,20 @@ export function AssetCard({ asset, applying, onUse, onApply, onDelete }: AssetCa
           <button type="button" className="btn btn-secondary btn-sm lib-open" onClick={() => onUse(asset)}>
             <SlidersHorizontal size={14} aria-hidden="true" />
             Use in Studio
+          </button>
+          <button
+            type="button"
+            className="icon-btn icon-btn-bordered"
+            onClick={() => onDownload(asset)}
+            disabled={downloading}
+            aria-label={`Download ${asset.name} as PNG`}
+            title="Download PNG"
+          >
+            {downloading ? (
+              <LoaderCircle size={16} className="spin" aria-hidden="true" />
+            ) : (
+              <Download size={16} aria-hidden="true" />
+            )}
           </button>
           <button
             type="button"

@@ -11,11 +11,14 @@ type DeleteTarget = { kind: 'scene'; scene: Scene } | { kind: 'asset'; asset: As
 
 interface LibraryPageProps {
   applyingKey: string | null;
+  downloadingKey: string | null;
   onCreateBlank: () => void;
   onOpenScene: (scene: Scene) => void;
   onUseAsset: (asset: Asset) => void;
   onApplyScene: (scene: Scene) => void;
   onApplyAsset: (asset: Asset) => void;
+  onDownloadScene: (scene: Scene) => void;
+  onDownloadAsset: (asset: Asset) => void;
 }
 
 const ACCEPT_TYPES =
@@ -27,11 +30,14 @@ function errorText(error: unknown): string {
 
 export function LibraryPage({
   applyingKey,
+  downloadingKey,
   onCreateBlank,
   onOpenScene,
   onUseAsset,
   onApplyScene,
   onApplyAsset,
+  onDownloadScene,
+  onDownloadAsset,
 }: LibraryPageProps) {
   const { assets, scenes, assetUrls, addFiles, deleteScene, deleteAsset } = useLibrary();
   const pushToast = useToast();
@@ -249,8 +255,10 @@ export function LibraryPage({
                 scene={scene}
                 assetUrls={assetUrls}
                 applying={applyingKey === `scene:${scene.id}`}
+                downloading={downloadingKey === `download:scene:${scene.id}`}
                 onOpen={onOpenScene}
                 onApply={onApplyScene}
+                onDownload={onDownloadScene}
                 onDelete={(entry) => setDeleteTarget({ kind: 'scene', scene: entry })}
               />
             ))}
@@ -284,8 +292,10 @@ export function LibraryPage({
                 key={asset.id}
                 asset={asset}
                 applying={applyingKey === `asset:${asset.id}`}
+                downloading={downloadingKey === `download:asset:${asset.id}`}
                 onUse={onUseAsset}
                 onApply={onApplyAsset}
+                onDownload={onDownloadAsset}
                 onDelete={(entry) => setDeleteTarget({ kind: 'asset', asset: entry })}
               />
             ))}

@@ -555,6 +555,54 @@ function bootstrap() {
     return buffer;
   }
 
+  const EXPORT_FORMATS = {
+    png: { ext: 'png', filter: { name: 'PNG image', extensions: ['png'] } },
+    jpeg: { ext: 'jpg', filter: { name: 'JPEG image', extensions: ['jpg', 'jpeg'] } },
+    webp: { ext: 'webp', filter: { name: 'WebP image', extensions: ['webp'] } },
+  };
+
+  function decodeExportDataUrl(dataUrl) {
+    if (typeof dataUrl !== 'string') {
+      throw new Error('The wallpaper must be a PNG image.');
+    }
+    const prefixes = [
+      ['data:image/jpeg;base64,', 'jpeg'],
+      ['data:image/webp;base64,', 'webp'],
+      [PNG_PREFIX, 'png'],
+    ];
+    const match = prefixes.find(([prefix]) => dataUrl.startsWith(prefix));
+    if (!match) {
+      throw new Error('The wallpaper must be a PNG image.');
+    }
+    const [prefix, format] = match;
+    if (dataUrl.length > MAX_PNG_DATA_URL_LENGTH) {
+      throw new Error('The wallpaper image is too large.');
+    }
+    const base64 = dataUrl.slice(prefix.length);
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) {
+      throw new Error('The wallpaper image data is corrupted.');
+    }
+    const buffer = Buffer.from(base64, 'base64');
+    const valid =
+      format === 'png'
+        ? buffer.length >= 24 &&
+          buffer[0] === 0x89 &&
+          buffer[1] === 0x50 &&
+          buffer[2] === 0x4e &&
+          buffer[3] === 0x47
+        : format === 'jpeg'
+          ? buffer.length >= 4 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff
+          : buffer.length >= 12 &&
+            buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+            buffer.subarray(8, 12).toString('ascii') === 'WEBP';
+    if (!valid) {
+      throw new Error(
+        format === 'png' ? 'The wallpaper image is not valid PNG data.' : 'The image data is not valid.',
+      );
+    }
+    return { buffer, format };
+  }
+
   function wallpaperDirectory() {
     return path.join(app.getPath('userData'), 'wallpapers');
   }
@@ -616,18 +664,18 @@ function bootstrap() {
     return target;
   }
 
-  function exportFileName(input) {
+  function exportFileName(input, extension = 'png') {
     let base = path
-      .basename(typeof input === 'string' && input.trim() ? input.trim() : 'wallpaper.png')
+      .basename(typeof input === 'string' && input.trim() ? input.trim() : `wallpaper.${extension}`)
       .replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
     base = base
-      .replace(/\.png$/i, '')
+      .replace(/\.(png|jpe?g|webp)$/i, '')
       .replace(/[. ]+$/g, '')
       .slice(0, 60)
       .trim();
-    return `${base || 'wallpaper'}.png`;
+    return `${base || 'wallpaper'}.${extension}`;
   }
 
   function sanitizeLiveAssets(raw) {
@@ -884,19 +932,24 @@ function bootstrap() {
         return { ok: false, message: 'This request is not allowed.' };
       }
       try {
-        const buffer = decodePngDataUrl(payload && payload.pngDataUrl);
-        const suggestedName = exportFileName(payload && payload.suggestedName);
+        const decoded = decodeExportDataUrl(payload && payload.pngDataUrl);
+        const format = EXPORT_FORMATS[decoded.format];
+        const suggestedName = exportFileName(payload && payload.suggestedName, format.ext);
         const pictures = picturesDirectory();
         const window = mainWindow && !mainWindow.isDestroyed() ? mainWindow : undefined;
         const result = await dialog.showSaveDialog(window, {
           title: 'Export wallpaper',
           defaultPath: path.join(pictures, suggestedName),
           buttonLabel: 'Export',
-          filters: [{ name: 'PNG image', extensions: ['png'] }],
+          filters: [format.filter],
         });
         if (result.canceled || !result.filePath) return { ok: false, canceled: true };
-        const target = /\.png$/i.test(result.filePath) ? result.filePath : `${result.filePath}.png`;
-        await fsp.writeFile(target, buffer);
+        const hasExtension =
+          format.ext === 'jpg'
+            ? /\.(jpe?g)$/i.test(result.filePath)
+            : result.filePath.toLowerCase().endsWith(`.${format.ext}`);
+        const target = hasExtension ? result.filePath : `${result.filePath}.${format.ext}`;
+        await fsp.writeFile(target, decoded.buffer);
         return { ok: true, path: target };
       } catch (error) {
         return {

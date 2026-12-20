@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { LoaderCircle, MonitorPlay, SlidersHorizontal } from 'lucide-react';
+import { lazy, Suspense, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { Download, LoaderCircle, MonitorPlay, SlidersHorizontal } from 'lucide-react';
 import type { Scene } from '../types';
 import { startTimeForScene } from '../lib/scene';
 
@@ -13,18 +13,22 @@ interface PresetCardProps {
   preset: Scene;
   index?: number;
   applying: boolean;
+  downloading: boolean;
   previewSrc?: string;
   onCustomize: (preset: Scene) => void;
   onApply: (preset: Scene) => void;
+  onDownload: (preset: Scene) => void;
 }
 
 export function PresetCard({
   preset,
   index,
   applying,
+  downloading,
   previewSrc,
   onCustomize,
   onApply,
+  onDownload,
 }: PresetCardProps) {
   const animated = preset.animated !== false;
   const previewRef = useRef<HTMLDivElement>(null);
@@ -64,8 +68,17 @@ export function PresetCard({
 
   const showLive = animated && visible && idle;
 
+  // A soft spotlight follows the pointer over the preview.
+  const handlePointerMove = (event: ReactPointerEvent<HTMLElement>) => {
+    const preview = previewRef.current;
+    if (!preview) return;
+    const rect = preview.getBoundingClientRect();
+    preview.style.setProperty('--spot-x', `${event.clientX - rect.left}px`);
+    preview.style.setProperty('--spot-y', `${event.clientY - rect.top}px`);
+  };
+
   return (
-    <article className="preset-card">
+    <article className="preset-card" onPointerMove={handlePointerMove}>
       <div className="card-preview" ref={previewRef} style={{ background: fallback }}>
         {previewSrc ? (
           <img
@@ -100,20 +113,36 @@ export function PresetCard({
             <SlidersHorizontal size={15} aria-hidden="true" />
             Customize
           </button>
-          <button
-            type="button"
-            className="card-apply"
-            onClick={() => onApply(preset)}
-            disabled={applying}
-            aria-label={`Set ${preset.name} as wallpaper`}
-            title="Set as wallpaper"
-          >
-            {applying ? (
-              <LoaderCircle size={18} className="spin" aria-hidden="true" />
-            ) : (
-              <MonitorPlay size={18} aria-hidden="true" />
-            )}
-          </button>
+          <div className="card-action-icons">
+            <button
+              type="button"
+              className="card-apply card-download"
+              onClick={() => onDownload(preset)}
+              disabled={downloading}
+              aria-label={`Download ${preset.name} as PNG`}
+              title="Download PNG"
+            >
+              {downloading ? (
+                <LoaderCircle size={18} className="spin" aria-hidden="true" />
+              ) : (
+                <Download size={18} aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
+              className="card-apply"
+              onClick={() => onApply(preset)}
+              disabled={applying}
+              aria-label={`Set ${preset.name} as wallpaper`}
+              title="Set as wallpaper"
+            >
+              {applying ? (
+                <LoaderCircle size={18} className="spin" aria-hidden="true" />
+              ) : (
+                <MonitorPlay size={18} aria-hidden="true" />
+              )}
+            </button>
+          </div>
         </div>
       </div>
       <div className="card-meta">

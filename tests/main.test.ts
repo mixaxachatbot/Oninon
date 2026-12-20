@@ -635,6 +635,37 @@ describe('Electron main process wiring', () => {
     ).resolves.toEqual({ ok: false, message: 'This request is not allowed.' });
   });
 
+  it('exports JPG and WebP images with the matching extension and filter', async () => {
+    const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(28)]);
+    saveDialogResult = { canceled: false, filePath: path.join(root, 'exported-jpg') };
+    const jpgResult = await invoke('export:image', {
+      pngDataUrl: `data:image/jpeg;base64,${jpeg.toString('base64')}`,
+      suggestedName: 'Green Sky Lights.jpg',
+    });
+    expect(jpgResult).toEqual({ ok: true, path: path.join(root, 'exported-jpg.jpg') });
+    expect(fs.readFileSync(path.join(root, 'exported-jpg.jpg')).equals(jpeg)).toBe(true);
+    expect((lastSaveOptions as Record<string, any> | null)?.filters).toEqual([
+      { name: 'JPEG image', extensions: ['jpg', 'jpeg'] },
+    ]);
+
+    const webp = Buffer.concat([
+      Buffer.from('RIFF', 'ascii'),
+      Buffer.from([0, 0, 0, 0]),
+      Buffer.from('WEBP', 'ascii'),
+      Buffer.alloc(8),
+    ]);
+    saveDialogResult = { canceled: false, filePath: path.join(root, 'exported-webp.jpeg') };
+    const webpResult = await invoke('export:image', {
+      pngDataUrl: `data:image/webp;base64,${webp.toString('base64')}`,
+      suggestedName: 'Green Sky Lights.webp',
+    });
+    expect(webpResult).toEqual({ ok: true, path: path.join(root, 'exported-webp.jpeg.webp') });
+    expect(fs.readFileSync(path.join(root, 'exported-webp.jpeg.webp')).equals(webp)).toBe(true);
+    expect((lastSaveOptions as Record<string, any> | null)?.filters).toEqual([
+      { name: 'WebP image', extensions: ['webp'] },
+    ]);
+  });
+
   it('keeps only the four newest wallpaper files in userData', async () => {
     expect(fs.existsSync(wallpapersDir)).toBe(true);
     const nowSpy = vi.spyOn(Date, 'now');

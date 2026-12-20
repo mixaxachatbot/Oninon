@@ -135,12 +135,12 @@ const TOPICS: Topic[] = [
   },
   {
     id: 'export',
-    keywords: ['export', 'download', 'save png', 'save dialog', 'export failed', 'saved to'],
+    keywords: ['export', 'download', 'save png', 'save jpg', 'save webp', 'save dialog', 'export failed', 'saved to'],
     title: 'Export or download failed',
     steps: [
-      'In the desktop app, press Export PNG and choose a folder you can write to, such as Pictures or Downloads.',
-      'In the browser, the PNG goes to your Downloads folder. Check that downloads are allowed for the site.',
-      'A 4K export is large (often more than 10 MB). If it fails, try QHD or Full HD in Settings → Wallpaper defaults or in the Studio.',
+      'In the desktop app, press Export in the Studio (or the download button on a scene card), pick PNG, JPG or WebP, then choose a folder you can write to, such as Pictures or Downloads.',
+      'In the browser, the image goes to your Downloads folder. Check that downloads are allowed for the site.',
+      'A 4K export is large (often more than 10 MB). If it fails, try QHD or Full HD in Settings → Wallpaper defaults or in the Studio, or pick JPG or WebP for a smaller file.',
       'Make sure there is free disk space, then try again.',
     ],
     followUps: ['A saved scene is gone', 'Wallpaper looks slow'],

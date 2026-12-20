@@ -167,22 +167,28 @@ async fn auth_sign_in(app: AppHandle) -> Value {
 
 #[tauri::command]
 async fn export_image(app: AppHandle, payload: Value) -> Value {
-    let png_data_url = payload.get("pngDataUrl").and_then(Value::as_str).unwrap_or("");
-    let buffer = match wallpaper::decode_png_data_url(png_data_url) {
-        Ok(buffer) => buffer,
+    let data_url = payload.get("pngDataUrl").and_then(Value::as_str).unwrap_or("");
+    let (buffer, extension) = match wallpaper::decode_export_data_url(data_url) {
+        Ok(image) => image,
         Err(message) => return json!({ "ok": false, "message": message }),
     };
     let suggested = wallpaper::export_file_name(
         payload.get("suggestedName").and_then(Value::as_str).unwrap_or("wallpaper.png"),
+        extension,
     );
     let pictures = wallpaper::pictures_dir(&app);
+    let (filter_name, filter_extensions): (&str, &[&str]) = match extension {
+        "jpg" => ("JPEG image", &["jpg", "jpeg"]),
+        "webp" => ("WebP image", &["webp"]),
+        _ => ("PNG image", &["png"]),
+    };
     let chosen = app
         .dialog()
         .file()
         .set_title("Export wallpaper")
         .set_directory(&pictures)
         .set_file_name(&suggested)
-        .add_filter("PNG image", &["png"])
+        .add_filter(filter_name, filter_extensions)
         .blocking_save_file();
     let Some(file_path) = chosen else {
         return json!({ "ok": false, "canceled": true });
@@ -194,9 +200,15 @@ async fn export_image(app: AppHandle, payload: Value) -> Value {
             Err(_) => return json!({ "ok": false, "message": "The image could not be saved." }),
         },
     };
-    if !target.to_string_lossy().to_lowercase().ends_with(".png") {
+    let lower = target.to_string_lossy().to_lowercase();
+    let has_extension = match extension {
+        "jpg" => lower.ends_with(".jpg") || lower.ends_with(".jpeg"),
+        "webp" => lower.ends_with(".webp"),
+        _ => lower.ends_with(".png"),
+    };
+    if !has_extension {
         let mut name = target.file_name().map(|name| name.to_os_string()).unwrap_or_default();
-        name.push(".png");
+        name.push(format!(".{extension}"));
         target.set_file_name(name);
     }
     match std::fs::write(&target, &buffer) {

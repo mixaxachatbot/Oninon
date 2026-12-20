@@ -19,6 +19,19 @@ function detectBrowserPlatform(): string {
   return 'web';
 }
 
+function detectDataUrlFormat(dataUrl: string): { extension: string; label: string } {
+  const match = /^data:image\/([a-z0-9.+-]+)/i.exec(dataUrl);
+  switch (match?.[1]?.toLowerCase()) {
+    case 'jpeg':
+    case 'jpg':
+      return { extension: 'jpg', label: 'JPG' };
+    case 'webp':
+      return { extension: 'webp', label: 'WebP' };
+    default:
+      return { extension: 'png', label: 'PNG' };
+  }
+}
+
 function downloadDataUrl(dataUrl: string, fileName: string): void {
   const link = document.createElement('a');
   link.href = dataUrl;
@@ -88,9 +101,10 @@ function createWebBridge(): DesktopBridge {
     stopLive,
     getState: async () => state,
     exportImage: async ({ pngDataUrl, suggestedName }): Promise<ExportResult> => {
-      const safeName = /\.png$/i.test(suggestedName) ? suggestedName : `${suggestedName}.png`;
-      downloadDataUrl(pngDataUrl, safeName);
-      return { ok: true, message: 'PNG downloaded.' };
+      const format = detectDataUrlFormat(pngDataUrl);
+      const baseName = suggestedName.trim().replace(/\.(png|jpe?g|webp)$/i, '').trim() || 'wallpaper';
+      downloadDataUrl(pngDataUrl, `${baseName}.${format.extension}`);
+      return { ok: true, message: `${format.label} downloaded.` };
     },
     getLivePayload: async (): Promise<LivePayload | null> => null,
     signIn: async () => ({

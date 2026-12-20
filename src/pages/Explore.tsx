@@ -8,11 +8,13 @@ import { Reveal } from '../components/Reveal';
 
 interface ExplorePageProps {
   applyingKey: string | null;
+  downloadingKey: string | null;
   hasLibraryItems: boolean;
   onOpenStudio: () => void;
   onCreateBlank: () => void;
   onCustomizePreset: (preset: Scene) => void;
   onApplyPreset: (preset: Scene) => void;
+  onDownloadPreset: (preset: Scene) => void;
   onOpenLibrary: () => void;
 }
 
@@ -30,11 +32,13 @@ const STILL_COUNT = PRESETS.length - LIVE_COUNT;
 
 export function ExplorePage({
   applyingKey,
+  downloadingKey,
   hasLibraryItems,
   onOpenStudio,
   onCreateBlank,
   onCustomizePreset,
   onApplyPreset,
+  onDownloadPreset,
   onOpenLibrary,
 }: ExplorePageProps) {
   const [category, setCategory] = useState<Filter>('All');
@@ -208,9 +212,11 @@ export function ExplorePage({
                 preset={preset}
                 index={PRESETS.indexOf(preset)}
                 applying={applyingKey === `preset:${preset.id}`}
+                downloading={downloadingKey === `download:preset:${preset.id}`}
                 previewSrc={previews[previewKey(preset)]}
                 onCustomize={onCustomizePreset}
                 onApply={onApplyPreset}
+                onDownload={onDownloadPreset}
               />
             </Reveal>
           ))}

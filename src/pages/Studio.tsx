@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import {
   Check,
   Download,
@@ -19,10 +19,13 @@ import {
   Sparkles,
   Upload,
   Waves,
+  X,
 } from 'lucide-react';
 import {
   SCENE_STYLES,
   SCENE_STYLE_LABELS,
+  type ExportFormat,
+  type ExportOptions,
   type GridEffect,
   type ImageLayer,
   type OrbsEffect,
@@ -54,7 +57,7 @@ interface StudioPageProps {
   onReset: () => void;
   onSave: () => void;
   onApply: (timeSeconds: number) => void;
-  onExport: (timeSeconds: number) => void;
+  onExport: (timeSeconds: number, options?: ExportOptions) => Promise<boolean>;
 }
 
 const ACCEPT_TYPES =
@@ -111,6 +114,11 @@ export function StudioPage({
   const [playing, setPlaying] = useState(draft.animated !== false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState<ExportFormat>('png');
+  const [exportSize, setExportSize] = useState<Quality>(settings.quality);
+  const [exportQuality, setExportQuality] = useState(0.9);
+  const exportTitleId = useId();
 
   const handleShare = async () => {
     if (sharing) return;
@@ -149,6 +157,15 @@ export function StudioPage({
     setPlaying(draft.animated !== false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey]);
+
+  useEffect(() => {
+    if (!exportOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !exporting) setExportOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [exportOpen, exporting]);
 
   const currentAsset = draft.image
     ? assets.find((asset) => asset.id === draft.image?.assetId)
@@ -250,6 +267,21 @@ export function StudioPage({
 
   const saveLabel = savedId ? (dirty ? 'Save changes' : 'Saved') : 'Save scene';
   const saveDisabled = Boolean(savedId) && !dirty;
+  const exportLabel = exportFormat === 'jpeg' ? 'JPG' : exportFormat === 'webp' ? 'WebP' : 'PNG';
+
+  const openExport = () => {
+    setExportSize(settings.quality);
+    setExportOpen(true);
+  };
+
+  const handleExportSubmit = async () => {
+    const saved = await onExport(previewTime(), {
+      format: exportFormat,
+      size: exportSize,
+      quality: exportQuality,
+    });
+    if (saved) setExportOpen(false);
+  };
 
   return (
     <div className="page studio-page">
@@ -315,16 +347,16 @@ export function StudioPage({
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={() => onExport(previewTime())}
+            onClick={openExport}
             disabled={exporting}
-            title={`Export a ${QUALITY_LABELS[settings.quality]} PNG`}
+            title="Export a PNG, JPG or WebP image"
           >
             {exporting ? (
               <LoaderCircle size={15} className="spin" aria-hidden="true" />
             ) : (
               <Download size={15} aria-hidden="true" />
             )}
-            {exporting ? 'Exporting…' : 'Export PNG'}
+            {exporting ? 'Exporting…' : 'Export'}
           </button>
           <button
             type="button"
@@ -878,6 +910,110 @@ export function StudioPage({
           </section>
         </aside>
       </div>
+
+      {exportOpen ? (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !exporting) setExportOpen(false);
+          }}
+        >
+          <div
+            className="modal-panel export-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={exportTitleId}
+          >
+            <div className="modal-top">
+              <span className="modal-icon export-icon" aria-hidden="true">
+                <Download size={18} />
+              </span>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setExportOpen(false)}
+                aria-label="Close export dialog"
+                disabled={exporting}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <h2 id={exportTitleId}>Export wallpaper</h2>
+            <p>
+              Save a still frame of this scene. PNG keeps every pixel. JPG and WebP make smaller
+              files.
+            </p>
+            <div className="export-options">
+              <div className="export-field">
+                <span className="select-label">Format</span>
+                <div className="mode-switch export-switch" role="group" aria-label="Export format">
+                  {(['png', 'jpeg', 'webp'] as ExportFormat[]).map((format) => (
+                    <button
+                      key={format}
+                      type="button"
+                      className={exportFormat === format ? 'is-active' : ''}
+                      aria-pressed={exportFormat === format}
+                      onClick={() => setExportFormat(format)}
+                    >
+                      {format === 'jpeg' ? 'JPG' : format === 'webp' ? 'WebP' : 'PNG'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="export-field">
+                <span className="select-label">Size</span>
+                <div className="mode-switch export-switch" role="group" aria-label="Export size">
+                  {([1080, 1440, 2160] as Quality[]).map((size) => (
+                    <button
+                      key={size}
+                      type="button"
+                      className={exportSize === size ? 'is-active' : ''}
+                      aria-pressed={exportSize === size}
+                      onClick={() => setExportSize(size)}
+                    >
+                      {QUALITY_LABELS[size]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {exportFormat !== 'png' ? (
+                <Slider
+                  label="Image quality"
+                  value={exportQuality}
+                  min={0.6}
+                  max={1}
+                  step={0.01}
+                  onChange={setExportQuality}
+                  format={(value) => `${Math.round(value * 100)}%`}
+                />
+              ) : null}
+            </div>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setExportOpen(false)}
+                disabled={exporting}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => void handleExportSubmit()}
+                disabled={exporting}
+              >
+                {exporting ? (
+                  <LoaderCircle size={15} className="spin" aria-hidden="true" />
+                ) : (
+                  <Download size={15} aria-hidden="true" />
+                )}
+                {exporting ? 'Preparing…' : `Download ${exportLabel}`}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
