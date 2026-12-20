@@ -21,6 +21,7 @@ import { Logo } from './components/Logo';
 import { UpdateGate } from './components/UpdateGate';
 import { Intro, markIntroSeen, shouldShowIntro } from './components/Intro';
 import { applyMusic } from './lib/music';
+import { applyTheme, watchSystemTheme } from './lib/theme';
 import { ExplorePage } from './pages/Explore';
 import { StudioPage } from './pages/Studio';
 import { LibraryPage } from './pages/Library';
@@ -183,6 +184,19 @@ export function App() {
     if (!ready) return;
     applyMusic(settings.musicEnabled, settings.musicVolume);
   }, [ready, settings.musicEnabled, settings.musicVolume]);
+
+  // Theme customizer: dark/light/system, accent colour, background tint and motion.
+  useEffect(() => {
+    if (!ready) return;
+    const choice = {
+      theme: settings.theme,
+      accent: settings.accent,
+      tint: settings.tint,
+      motion: settings.motion,
+    };
+    applyTheme(choice);
+    return watchSystemTheme(choice);
+  }, [ready, settings.theme, settings.accent, settings.tint, settings.motion]);
 
   const closeIntro = useCallback(() => {
     setIntroOpen(false);

@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -20,6 +21,7 @@ import {
 } from '../lib/db';
 import { fileToAsset } from '../lib/files';
 import { cloneScene, sanitizeSceneList } from '../lib/scene';
+import { DEFAULT_THEME, normalizeTheme } from '../lib/theme';
 import { useToast } from './ToastContext';
 
 export interface LibraryValue {
@@ -40,6 +42,7 @@ const DEFAULT_SETTINGS: Settings = {
   quality: 1440,
   musicEnabled: false,
   musicVolume: 0.4,
+  ...DEFAULT_THEME,
 };
 const LibraryContext = createContext<LibraryValue | null>(null);
 
@@ -67,6 +70,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
   const [assets, setAssets] = useState<Asset[]>([]);
   const [scenes, setScenes] = useState<Scene[]>([]);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
 
   useEffect(() => {
     let cancelled = false;
@@ -96,6 +101,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           quality,
           musicEnabled: storedSettings.musicEnabled === true,
           musicVolume,
+          ...normalizeTheme(storedSettings),
         });
       } catch (error) {
         console.error('Could not load the local library', error);
@@ -149,21 +155,17 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     setScenes((current) => current.filter((scene) => scene.id !== id));
   }, []);
 
-  const updateSettings = useCallback(
-    async (patch: Partial<Settings>) => {
-      let next: Settings = settings;
-      setSettings((current) => {
-        next = { ...current, ...patch };
-        return next;
-      });
-      try {
-        await storeSettings(next);
-      } catch (error) {
-        console.error('Could not save settings', error);
-      }
-    },
-    [settings],
-  );
+  const updateSettings = useCallback(async (patch: Partial<Settings>) => {
+    // Use a ref so quick changes in a row (for example theme then accent) build on each other.
+    const next: Settings = { ...settingsRef.current, ...patch };
+    settingsRef.current = next;
+    setSettings(next);
+    try {
+      await storeSettings(next);
+    } catch (error) {
+      console.error('Could not save settings', error);
+    }
+  }, []);
 
   const assetUrls = useMemo(() => {
     const map: Record<string, string> = {};

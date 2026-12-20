@@ -17,10 +17,10 @@ const { spawn, execFile } = require('child_process');
 const { Readable, Transform } = require('stream');
 const { pipeline } = require('stream/promises');
 
-const REPO = 'mixaxachatbot/backround-maker';
-const RELEASES_API = `https://api.github.com/repos/${REPO}/releases/latest`;
-const DOWNLOAD_BASE = `https://github.com/${REPO}/releases/download`;
+// New repository name first; the old name still redirects on GitHub and is kept as a fallback.
+const REPOS = ['mixaxachatbot/Oninon', 'mixaxachatbot/backround-maker'];
 const NOT_FOUND_MESSAGE = "Can't reach the update server. Check your internet connection, then press Retry.";
+const CHECK_TIMEOUT_MS = 15000;
 
 /** Parse "v1.2.3" or "1.2" into [major, minor, patch]. Invalid values return null. */
 function parseVersion(value) {
@@ -83,7 +83,8 @@ function assetKind(name) {
 
 function friendlyError(error) {
   const text = error && error.message ? String(error.message) : String(error || '');
-  if (/timeout|timed out|abort/i.test(text)) return 'The update took too long. Check your internet connection, then press Retry.';
+  if (/answered (403|429)/i.test(text)) return 'The update server is busy right now. Oninon tries again by itself in a few seconds.';
+  if (/timeout|timed out|abort/i.test(text)) return 'The update check took too long. Check your internet connection, then press Retry.';
   if (/fetch failed|network|ENOTFOUND|ECONN|EAI_AGAIN|socket/i.test(text)) return NOT_FOUND_MESSAGE;
   if (text && text.length <= 180) return text;
   return NOT_FOUND_MESSAGE;
@@ -101,24 +102,94 @@ async function runCommand(command, args) {
   });
 }
 
+async function withTimeout(doFetch, url, init, timeoutMs = CHECK_TIMEOUT_MS) {
+  if (typeof AbortController !== 'function') return doFetch(url, init);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await doFetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** File names that the release workflow uploads for a version. */
+function fallbackAssets(repo, version) {
+  return [
+    `oninon-${version}-win-x64.exe`,
+    `oninon-${version}-mac-arm64.zip`,
+    `oninon-${version}-mac-x64.zip`,
+    `oninon-${version}-linux-x86_64.AppImage`,
+    `oninon-${version}-linux-amd64.deb`,
+    `oninon-${version}-chromebook-amd64.deb`,
+    `oninon-${version}-chromebook-arm64.deb`,
+  ].map((name) => ({
+    name,
+    size: 0,
+    browser_download_url: `https://github.com/${repo}/releases/download/v${version}/${name}`,
+  }));
+}
+
+/**
+ * Find the newest release. Tries the GitHub API for both repository names, then reads
+ * the public release page (which is not rate limited and follows the repository rename).
+ */
 async function fetchLatestRelease(fetchImpl) {
   const doFetch = typeof fetchImpl === 'function' ? fetchImpl : globalThis.fetch;
   if (typeof doFetch !== 'function') throw new Error('Updates are not available on this system.');
-  const response = await doFetch(RELEASES_API, {
-    headers: {
-      Accept: 'application/vnd.github+json',
-      'User-Agent': 'Oninon-Updater',
-    },
-    redirect: 'follow',
-  });
-  if (!response || !response.ok) {
-    throw new Error(`The update server answered ${response ? response.status : 'with no answer'}.`);
+  let lastError = null;
+
+  for (const repo of REPOS) {
+    try {
+      const response = await withTimeout(doFetch, `https://api.github.com/repos/${repo}/releases/latest`, {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'Oninon-Updater',
+        },
+        redirect: 'follow',
+      });
+      if (!response || !response.ok) {
+        throw new Error(`The update server answered ${response ? response.status : 'with no answer'}.`);
+      }
+      const data = await response.json();
+      if (!data || typeof data.tag_name !== 'string') {
+        throw new Error('The update server sent an unexpected answer.');
+      }
+      return data;
+    } catch (error) {
+      lastError = error;
+    }
   }
-  const data = await response.json();
-  if (!data || typeof data.tag_name !== 'string') {
-    throw new Error('The update server sent an unexpected answer.');
+
+  for (const repo of REPOS) {
+    try {
+      const response = await withTimeout(doFetch, `https://github.com/${repo}/releases/latest`, {
+        headers: { 'User-Agent': 'Oninon-Updater' },
+        redirect: 'follow',
+      });
+      if (!response || !response.ok) {
+        throw new Error(`The update server answered ${response ? response.status : 'with no answer'}.`);
+      }
+      let tag = '';
+      const finalUrl = response && typeof response.url === 'string' ? response.url : '';
+      const fromUrl = finalUrl.match(/\/releases\/tag\/(v?\d[^/?#]*)/i);
+      if (fromUrl) tag = fromUrl[1];
+      if (!tag && response && response.ok && typeof response.text === 'function') {
+        const html = await response.text();
+        const fromHtml = String(html).match(/\/releases\/tag\/(v?\d[^"?#<]*)/);
+        if (fromHtml) tag = fromHtml[1];
+      }
+      const version = String(tag).trim().replace(/^v/i, '');
+      if (!parseVersion(version)) {
+        throw new Error('The update server sent an unexpected answer.');
+      }
+      return { tag_name: `v${version}`, assets: fallbackAssets(repo, version) };
+    } catch (error) {
+      lastError = error;
+    }
   }
-  return data;
+
+  throw lastError || new Error('fetch failed');
 }
 
 async function downloadFile(url, targetPath, options = {}) {
@@ -358,7 +429,9 @@ function createUpdateController(options) {
     }
 
     const kind = assetKind(asset.name);
-    const downloadUrl = asset.browser_download_url || `${DOWNLOAD_BASE}/v${latestVersion}/${asset.name}`;
+    const downloadUrl =
+      asset.browser_download_url ||
+      `https://github.com/${REPOS[0]}/releases/download/v${latestVersion}/${asset.name}`;
     const updatesDirectory = path.join(userDataPath || os.tmpdir(), 'updates');
     const filePath = path.join(updatesDirectory, asset.name);
 

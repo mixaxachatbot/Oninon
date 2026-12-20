@@ -117,6 +117,11 @@ export interface Asset {
   dataUrl: string;
 }
 
+export type ThemeMode = 'dark' | 'light' | 'system';
+export type AccentId = 'mono' | 'blue' | 'violet' | 'pink' | 'orange' | 'green' | 'teal';
+export type ThemeTint = 'neutral' | 'warm' | 'cool';
+export type MotionPref = 'full' | 'reduced';
+
 export interface Settings {
   mode: WallpaperMode;
   quality: Quality;
@@ -124,6 +129,10 @@ export interface Settings {
   musicEnabled: boolean;
   /** 0..1 */
   musicVolume: number;
+  theme: ThemeMode;
+  accent: AccentId;
+  tint: ThemeTint;
+  motion: MotionPref;
 }
 
 export interface CommunityItem {

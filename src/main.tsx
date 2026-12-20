@@ -11,6 +11,9 @@ import { ToastProvider } from './state/ToastContext';
 import { LibraryProvider } from './state/LibraryContext';
 import { AccountProvider } from './state/AccountContext';
 import { installErrorCapture } from './lib/errorLog';
+import { applyCachedTheme } from './lib/theme';
+
+applyCachedTheme();
 
 // Make the hosted web version installable as an app and usable offline.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

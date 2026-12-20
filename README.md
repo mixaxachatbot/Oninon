@@ -31,7 +31,7 @@ Oninon updates itself. You do not need to open the releases page again after the
 
 - **At login:** Oninon adds a hidden start-up entry. When the computer turns on or you log in, a hidden Oninon process checks GitHub for a newer release, downloads it and installs it in the background. No window opens and no question is asked.
 - **At every normal start:** the app also checks for a newer release before it opens. If the app is not on the newest version, Oninon shows a single update screen with the version number and a progress bar. There is no Skip button. The app opens by itself after the new version is installed and the app restarts.
-- **No internet:** the update screen shows a Retry button. Oninon stays locked until the check and the update succeed.
+- **No internet or a busy server:** the update screen shows a Retry button, and Oninon also tries again by itself every 8 seconds. Oninon stays locked until the check and the update succeed. The check tries the new repository name first, the old repository name second, then the public release page (which is not rate limited and follows the repository rename), so a rename or GitHub API limit never leaves the app stuck on an offline screen.
 - **Per platform:**
   - **Windows:** downloads the `.exe` installer and runs it silently (`/S`), then opens the new version.
   - **macOS:** downloads the `.zip`, replaces the app in its folder, clears the quarantine flag and opens it.
@@ -60,6 +60,7 @@ Oninon updates itself. You do not need to open the releases page again after the
 - **60 FPS wallpapers** — the live desktop window and the Studio preview render at 60 frames per second. The frame timer allows for small 60 Hz jitter so no second frame is skipped, and the live window backing resolution is capped at 1920 px wide so 4K screens stay smooth. Gallery cards animate only while they are on screen.
 - **Still wallpapers** — apply or export as PNG at Full HD (1920 × 1080), QHD (2560 × 1440) or 4K (3840 × 2160).
 - **Settings tab** — account card, default wallpaper mode and size, background music switch and volume, a 60 FPS note, app version, and a button to replay the introduction.
+- **Theme customizer** — pick **Dark**, **Light** or **System** (follows the computer), an accent colour (mono, blue, violet, pink, orange, green or teal), a background tint (neutral, warm or cool) and a Reduce motion switch. The theme is saved with your settings and applied before the first paint.
 - **Background music** — a soft ambient pad generated live with Web Audio (no audio files to download). It is **off by default** and starts only when you switch it on in Settings.
 - **Introduction** — a short tour shows on first launch and explains Explore, Studio, Library, Community, Errors and Settings. Replay it any time from Settings.
 - **Community wallpapers tab** — scenes shared by other users, with Animated/Still filters, like buttons, and *Open in Studio* to copy a scene and edit it. Share your own scene from the Studio with the **Share** button.
@@ -184,6 +185,7 @@ src/
   data/                 Presets (41 scenes) and palettes
   lib/                  Renderer, backdrop styles, scene validation, PNG export, uploads, IndexedDB, bridge, music, API client, error log, helper
   state/                Library, toast and account contexts
+  lib/theme.ts          Dark/light/system theme, accent colour, tint and reduce motion
   components/           SceneCanvas, Sidebar, Controls, cards, dialogs, Intro tour, Logo
   pages/                Explore, Community, Studio, Library, Errors, Settings
   styles.css            Complete black-and-white UI theme, scroll reveal and motion
@@ -201,7 +203,7 @@ scripts/build-worker.mjs Bundles worker/index.js with esbuild for the hosted sit
 ## Tests
 
 ```bash
-npm test          # 97 tests: scenes, renderer, uploads, native scripts, live controller, main-process IPC, first-launch greeting, auto-update and the error helper
+npm test          # 98 tests: scenes, renderer, uploads, native scripts, live controller, main-process IPC, first-launch greeting, auto-update and the error helper
 npm run typecheck
 npm run build
 ```

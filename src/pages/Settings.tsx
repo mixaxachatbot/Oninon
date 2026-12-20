@@ -5,15 +5,19 @@ import {
   Info,
   LogIn,
   LogOut,
+  Monitor,
   MonitorPlay,
+  Moon,
   Music2,
+  Palette,
   Settings as SettingsIcon,
   ShieldCheck,
   Sparkles,
+  Sun,
   UserRound,
   Volume2,
 } from 'lucide-react';
-import type { AppInfo, Quality } from '../types';
+import type { AccentId, AppInfo, Quality, ThemeMode, ThemeTint } from '../types';
 import { QUALITY_LABELS } from '../lib/scene';
 import { apiOrigin, authAvailable, signInUrl, signOutUrl } from '../lib/api';
 import { isDesktopApp, platformLabel } from '../lib/bridge';
@@ -26,6 +30,28 @@ interface SettingsPageProps {
   onShowIntro: () => void;
   onOpenErrors: () => void;
 }
+
+const THEME_OPTIONS: { id: ThemeMode; label: string; icon: typeof Moon }[] = [
+  { id: 'dark', label: 'Dark', icon: Moon },
+  { id: 'light', label: 'Light', icon: Sun },
+  { id: 'system', label: 'System', icon: Monitor },
+];
+
+const ACCENT_OPTIONS: { id: AccentId; label: string; color: string }[] = [
+  { id: 'mono', label: 'Mono', color: '' },
+  { id: 'blue', label: 'Blue', color: '#4f7df0' },
+  { id: 'violet', label: 'Violet', color: '#8b5cf6' },
+  { id: 'pink', label: 'Pink', color: '#ec4899' },
+  { id: 'orange', label: 'Orange', color: '#f97316' },
+  { id: 'green', label: 'Green', color: '#22c55e' },
+  { id: 'teal', label: 'Teal', color: '#14b8a6' },
+];
+
+const TINT_OPTIONS: { id: ThemeTint; label: string }[] = [
+  { id: 'neutral', label: 'Neutral' },
+  { id: 'warm', label: 'Warm' },
+  { id: 'cool', label: 'Cool' },
+];
 
 export function SettingsPage({ info, onShowIntro, onOpenErrors }: SettingsPageProps) {
   const { settings, updateSettings } = useLibrary();
@@ -56,6 +82,100 @@ export function SettingsPage({ info, onShowIntro, onOpenErrors }: SettingsPagePr
       </header>
 
       <div className="settings-grid">
+        <section className="settings-card settings-appearance" aria-labelledby="appearance-heading">
+          <div className="settings-card-head">
+            <span className="settings-icon" aria-hidden="true">
+              <Palette size={18} />
+            </span>
+            <div>
+              <h2 id="appearance-heading">Theme</h2>
+              <p>Make Oninon light or dark, pick an accent colour and choose the background tint.</p>
+            </div>
+          </div>
+
+          <div className="settings-field">
+            <span className="select-label">Mode</span>
+            <div className="mode-switch theme-switch" role="group" aria-label="Theme mode">
+              {THEME_OPTIONS.map((option) => {
+                const Icon = option.icon;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    className={settings.theme === option.id ? 'is-active' : ''}
+                    aria-pressed={settings.theme === option.id}
+                    onClick={() => void updateSettings({ theme: option.id })}
+                  >
+                    <Icon size={15} aria-hidden="true" />
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+            {settings.theme === 'system' ? (
+              <span className="settings-subvalue">Follows your computer's light or dark setting.</span>
+            ) : null}
+          </div>
+
+          <div className="settings-field">
+            <span className="select-label">Accent colour</span>
+            <div className="accent-row" role="group" aria-label="Accent colour">
+              {ACCENT_OPTIONS.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  className="accent-swatch"
+                  data-swatch={option.id}
+                  style={option.color ? { ['--swatch' as string]: option.color } : undefined}
+                  aria-label={`${option.label} accent`}
+                  aria-pressed={settings.accent === option.id}
+                  title={option.label}
+                  onClick={() => void updateSettings({ accent: option.id })}
+                />
+              ))}
+            </div>
+            <span className="settings-subvalue">
+              {ACCENT_OPTIONS.find((option) => option.id === settings.accent)?.label ?? 'Mono'}
+            </span>
+          </div>
+
+          <div className="settings-field">
+            <span className="select-label">Background tint</span>
+            <div className="kind-switch tint-switch" role="group" aria-label="Background tint">
+              {TINT_OPTIONS.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  className={`kind-btn${settings.tint === option.id ? ' is-active' : ''}`}
+                  aria-pressed={settings.tint === option.id}
+                  onClick={() => void updateSettings({ tint: option.id })}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="toggle-row">
+            <div className="toggle-copy">
+              <strong>Reduce motion</strong>
+              <span>Turn off fades, slides and other small animations in the app.</span>
+            </div>
+            <button
+              type="button"
+              className={`switch${settings.motion === 'reduced' ? ' is-on' : ''}`}
+              role="switch"
+              aria-checked={settings.motion === 'reduced'}
+              aria-label="Reduce motion"
+              onClick={() =>
+                void updateSettings({ motion: settings.motion === 'reduced' ? 'full' : 'reduced' })
+              }
+            >
+              <span className="switch-thumb" />
+            </button>
+          </div>
+        </section>
+
         <section className="settings-card" aria-labelledby="account-heading">
           <div className="settings-card-head">
             <span className="settings-icon" aria-hidden="true">

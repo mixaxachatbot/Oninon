@@ -28,6 +28,23 @@ function bootstrap() {
   let isQuitting = false;
   let wallpaperState = { live: false, mode: 'still', name: '' };
   let updates = null;
+  let updateRetryTimer = null;
+
+  // Never leave the update screen stuck on an error: try again by itself every 8 seconds.
+  function scheduleUpdateRetry() {
+    if (updateRetryTimer || isQuitting) return;
+    updateRetryTimer = setTimeout(() => {
+      updateRetryTimer = null;
+      if (!isQuitting && app.isPackaged && updates) void runUpdateFlow();
+    }, 8000);
+  }
+
+  function clearUpdateRetry() {
+    if (updateRetryTimer) {
+      clearTimeout(updateRetryTimer);
+      updateRetryTimer = null;
+    }
+  }
 
   function updatesBlockUse() {
     return Boolean(app.isPackaged && updates && updates.getState().status !== 'current');
@@ -621,6 +638,8 @@ function bootstrap() {
         appImagePath: process.env.APPIMAGE || '',
         getRelaunch: () => Boolean(mainWindow && !mainWindow.isDestroyed()),
         onStateChange: (state) => {
+          if (state.status === 'error') scheduleUpdateRetry();
+          else if (state.status === 'current' || state.status === 'installing') clearUpdateRetry();
           if (mainWindow && !mainWindow.isDestroyed()) {
             mainWindow.webContents.send('updates:state-changed', state);
           }
@@ -647,6 +666,7 @@ function bootstrap() {
         // Hidden login start: update in the background, then exit without a window.
         // If the user opens Oninon now, the second-instance event creates the window.
         void updates.run().finally(() => {
+          clearUpdateRetry();
           isQuitting = true;
           app.exit(0);
         });

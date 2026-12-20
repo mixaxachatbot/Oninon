@@ -112,7 +112,7 @@ export function ErrorsPage({ info, currentPage }: ErrorsPageProps) {
   const platformText = useMemo(() => {
     if (!info) return '';
     return `${platformLabel(info.platform)} ${info.version}${info.arch ? ` (${info.arch})` : ''}${
-      info.isDesktop ? ' desktop' : ' web'
+      info.isDesktop ? ' desktop' : ''
     }`;
   }, [info]);
 

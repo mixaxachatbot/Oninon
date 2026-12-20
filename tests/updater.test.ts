@@ -114,10 +114,30 @@ describe('update downloads', () => {
     const release = await fetchLatestRelease(fetchImpl);
     expect(release.tag_name).toBe('v1.0.1');
     expect(fetchImpl.mock.calls[0][0]).toContain('/releases/latest');
+    expect(fetchImpl.mock.calls[0][0]).toContain('/repos/mixaxachatbot/Oninon/');
 
     await expect(
       fetchLatestRelease(async () => new Response('no', { status: 503 })),
     ).rejects.toThrow('503');
+  });
+
+  it('falls back to the public release page when the GitHub API fails', async () => {
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.startsWith('https://api.github.com/')) throw new TypeError('fetch failed');
+      return {
+        ok: true,
+        status: 200,
+        url: 'https://github.com/mixaxachatbot/Oninon/releases/tag/v1.0.12',
+        text: async () => '',
+      };
+    });
+    const release = await fetchLatestRelease(fetchImpl as unknown as typeof fetch);
+    expect(release.tag_name).toBe('v1.0.12');
+    expect(
+      selectAsset(release.assets, { platform: 'win32', arch: 'x64' })?.browser_download_url,
+    ).toBe('https://github.com/mixaxachatbot/Oninon/releases/download/v1.0.12/oninon-1.0.12-win-x64.exe');
+    expect(fetchImpl.mock.calls[1][0]).toContain('backround-maker');
+    expect(fetchImpl.mock.calls[2][0]).toBe('https://github.com/mixaxachatbot/Oninon/releases/latest');
   });
 
   it('downloads to disk and reports progress', async () => {
