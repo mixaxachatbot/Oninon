@@ -5,7 +5,7 @@ Oninon is a wallpaper studio for **Windows 11, macOS, Linux and Chromebook**, bu
 The app itself is black and white, so the backgrounds are the only colour on screen.
 
 <!-- current-version:start -->
-**Current version:** `v1.1.6` · [See what is new in v1.1.6](https://github.com/mixaxachatbot/backround-maker/releases/tag/v1.1.6)
+**Current version:** `v1.1.7` · [See what is new in v1.1.7](https://github.com/mixaxachatbot/backround-maker/releases/tag/v1.1.7)
 <!-- current-version:end -->
 
 ![Oninon — Explore](docs/screenshots/explore.webp)
@@ -218,6 +218,8 @@ The release workflow takes the version from `package.json` (next patch number on
 A new release stays a draft on GitHub while the files are still uploading, so installed apps cannot see it. It is published only after every file is attached and the notes switch to the released text. Oninon only updates to a version whose release note is released (the app ignores a newer version that still says *Until I release ... stay tuned* or has no released text yet, and checks again quietly every 20 seconds until it changes). On Windows the update file is the setup installer (`oninon-<version>-win-x64.exe`, silent `/S` install for the current user). After the silent install Oninon starts the installed app from `%LOCALAPPDATA%\Programs\oninon\oninon.exe`, so a copy that was started from the old single-file build (a temporary folder) still ends up on the new installed version.
 
 <!-- changelog:start -->
+- **v1.1.7** (2026-12-20) — **Working**. Get v1.1.7 or auto update in Oninon.
+  - Keep the live desktop wallpaper animating, deliver its scene without a race, retry the Windows wallpaper layer, resto...
 - **v1.1.6** (2026-12-20) — **Working**. Get v1.1.6 or auto update in Oninon.
   - Keep new releases as drafts until every file is attached and wait for released notes before updating, and release 1.1.6
 - **v1.1.5** (2026-12-20) — **Working**. Get v1.1.5 or auto update in Oninon.
