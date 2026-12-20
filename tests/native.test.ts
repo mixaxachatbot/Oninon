@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 const require = createRequire(import.meta.url);
 const still = require('../electron/native/still.cjs');
 const linux = require('../electron/native/linuxDesktop.cjs');
+const windowsWallpaper = require('../electron/native/windowsWallpaper.cjs');
 
 const hasFrom = (names: string[]) => (name: string) => names.includes(name);
 const filePath = '/tmp/my wall.png';
@@ -368,5 +369,93 @@ describe('Linux wallpaper plans', () => {
     const missingHasCommand = linux.buildLinuxPlan({ env: {}, filePath, fileUri });
     expect(missingHasCommand.candidates).toEqual([]);
     expect(missingHasCommand.family).toBe('unknown');
+  });
+});
+
+describe('Windows wallpaper restore selection', () => {
+  const regOutput =
+    'HKEY_CURRENT_USER\\Control Panel\\Desktop\r\n    WallPaper    REG_EXPAND_SZ    %APPDATA%\\Microsoft\\Windows\\Themes\\TranscodedWallpaper\r\n\r\n';
+  const historyOutput = [
+    'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Wallpapers',
+    '    BackgroundHistoryPath0    REG_SZ    C:\\Users\\me\\AppData\\Roaming\\oninon\\wallpapers\\wallpaper-1.png',
+    '    BackgroundHistoryPath1    REG_SZ    C:\\Users\\me\\Pictures\\my wallpaper.jpg',
+    '    BackgroundHistoryPath2    REG_SZ    %USERPROFILE%\\Pictures\\older.png',
+    '',
+  ].join('\r\n');
+
+  it('reads the wallpaper path and expands environment variables', () => {
+    expect(windowsWallpaper.parseRegWallpaper(regOutput, { APPDATA: 'C:\\Users\\me\\AppData\\Roaming' })).toBe(
+      'C:\\Users\\me\\AppData\\Roaming\\Microsoft\\Windows\\Themes\\TranscodedWallpaper',
+    );
+    expect(windowsWallpaper.parseRegWallpaper('nothing here')).toBe('');
+  });
+
+  it('reads wallpaper history from newest to oldest and expands variables', () => {
+    const history: string[] = windowsWallpaper.parseRegHistory(historyOutput, {
+      USERPROFILE: 'C:\\Users\\me',
+    });
+    expect(history).toEqual([
+      'C:\\Users\\me\\AppData\\Roaming\\oninon\\wallpapers\\wallpaper-1.png',
+      'C:\\Users\\me\\Pictures\\my wallpaper.jpg',
+      'C:\\Users\\me\\Pictures\\older.png',
+    ]);
+    expect(windowsWallpaper.parseRegHistory('')).toEqual([]);
+  });
+
+  it('leaves the user wallpaper alone when it is still the current one', () => {
+    const picked: string = windowsWallpaper.pickWallpaper({
+      current: 'C:\\Users\\me\\Pictures\\my wallpaper.jpg',
+      saved: 'C:\\Users\\me\\Pictures\\old.jpg',
+      fallback: 'C:\\Windows\\Web\\Wallpaper\\Windows\\img0.jpg',
+      wallpapersDir: 'C:\\Users\\me\\AppData\\Roaming\\oninon\\wallpapers',
+      exists: () => true,
+    });
+    expect(picked).toBe('C:\\Users\\me\\Pictures\\my wallpaper.jpg');
+  });
+
+  it('restores the saved original when Oninon still image is on the desktop', () => {
+    const oninonImage = 'C:\\Users\\me\\AppData\\Roaming\\oninon\\wallpapers\\wallpaper-9.png';
+    const picked: string = windowsWallpaper.pickWallpaper({
+      current: oninonImage,
+      saved: 'C:\\Users\\me\\Pictures\\saved.jpg',
+      history: ['C:\\Users\\me\\Pictures\\history.jpg'],
+      fallback: 'C:\\Windows\\Web\\Wallpaper\\Windows\\img0.jpg',
+      wallpapersDir: 'C:\\Users\\me\\AppData\\Roaming\\oninon\\wallpapers',
+      exists: () => true,
+    });
+    expect(picked).toBe('C:\\Users\\me\\Pictures\\saved.jpg');
+  });
+
+  it('recovers the user wallpaper from Windows history when nothing was saved', () => {
+    const oninonImage = 'C:\\Users\\me\\AppData\\Roaming\\oninon\\wallpapers\\wallpaper-9.png';
+    const picked: string = windowsWallpaper.pickWallpaper({
+      current: oninonImage,
+      saved: '',
+      history: [oninonImage, 'C:\\Users\\me\\Pictures\\history.jpg'],
+      fallback: 'C:\\Windows\\Web\\Wallpaper\\Windows\\img0.jpg',
+      wallpapersDir: 'C:\\Users\\me\\AppData\\Roaming\\oninon\\wallpapers',
+      exists: () => true,
+    });
+    expect(picked).toBe('C:\\Users\\me\\Pictures\\history.jpg');
+  });
+
+  it('uses the Windows default when no usable wallpaper is found', () => {
+    const picked: string = windowsWallpaper.pickWallpaper({
+      current: 'C:\\missing\\wall.png',
+      saved: 'C:\\missing\\old.png',
+      history: [],
+      fallback: 'C:\\Windows\\Web\\Wallpaper\\Windows\\img0.jpg',
+      wallpapersDir: 'C:\\Users\\me\\AppData\\Roaming\\oninon\\wallpapers',
+      exists: (file: string) => file.endsWith('img0.jpg'),
+    });
+    expect(picked).toBe('C:\\Windows\\Web\\Wallpaper\\Windows\\img0.jpg');
+    expect(
+      windowsWallpaper.pickWallpaper({
+        current: '',
+        fallback: '',
+        wallpapersDir: 'C:\\Users\\me\\AppData\\Roaming\\oninon\\wallpapers',
+        exists: () => false,
+      }),
+    ).toBe('');
   });
 });

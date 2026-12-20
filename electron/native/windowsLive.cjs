@@ -31,6 +31,9 @@ const SWP_NOACTIVATE = 0x0010;
 const SWP_FRAMECHANGED = 0x0020;
 const SWP_SHOWWINDOW = 0x0040;
 const LWA_ALPHA = 0x2;
+const SPI_SETDESKWALLPAPER = 0x0014;
+const SPIF_UPDATEINIFILE = 0x01;
+const SPIF_SENDCHANGE = 0x02;
 
 function toBig(value) {
   if (value === null || value === undefined) return 0n;
@@ -84,6 +87,7 @@ function loadApi() {
     SetWindowLongPtrW: define('SetWindowLongPtrW', 'int64', ['uint64', 'int', 'int64']),
     EnumWindows: define('EnumWindows', 'bool', ['void*', 'int64']),
     GetClassNameW: define('GetClassNameW', 'int', ['uint64', 'void*', 'int']),
+    SystemParametersInfoW: define('SystemParametersInfoW', 'bool', ['uint', 'uint', 'uint64', 'uint']),
   };
   return api;
 }
@@ -108,6 +112,7 @@ function resolveWallpaperHost() {
   // Ask the shell to create the wallpaper WorkerW layer. Newer Windows 11 builds need
   // wParam=0xD, lParam=0x1; older builds answer the classic 0,0 call. Send both.
   a.SendMessageTimeoutW(progman, WM_SPAWN_WORKERW, 0xdn, 0x1n, 0x0002, 1000, 0n);
+  a.SendMessageTimeoutW(progman, WM_SPAWN_WORKERW, 0xdn, 0n, 0x0002, 1000, 0n);
   a.SendMessageTimeoutW(progman, WM_SPAWN_WORKERW, 0n, 0n, 0x0002, 1000, 0n);
 
   const raised =
@@ -271,12 +276,28 @@ function isAttachedToDesktop(win) {
   return !needsReattach(win) && cachedHost !== 0n;
 }
 
+/** Ask Windows to reload and repaint the current desktop wallpaper (best effort). */
+function refreshDesktopWallpaper() {
+  try {
+    const a = loadApi();
+    a.SystemParametersInfoW(
+      SPI_SETDESKWALLPAPER,
+      0,
+      0n,
+      SPIF_UPDATEINIFILE | SPIF_SENDCHANGE,
+    );
+  } catch {
+    // Refreshing is optional.
+  }
+}
+
 module.exports = {
   attachToDesktop,
   detachFromDesktop,
   isAttachedToDesktop,
   needsReattach,
   positionWindow,
+  refreshDesktopWallpaper,
   resolveWallpaperHost,
   windowHandle,
 };

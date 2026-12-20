@@ -7,6 +7,12 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { pathToFileURL } = require('url');
 const { applyStillWallpaper, detectChromeOS, firstLine } = require('./native/still.cjs');
+const {
+  isOninonWallpaper: isOninonWallpaperPath,
+  parseRegHistory,
+  parseRegWallpaper,
+  pickWallpaper,
+} = require('./native/windowsWallpaper.cjs');
 const { createLiveController } = require('./live.cjs');
 const { announceFirstLaunch } = require('./firstLaunch.cjs');
 const { createUpdateController, isLoginLaunch, registerAutoStart } = require('./updater.cjs');
@@ -49,16 +55,7 @@ function bootstrap() {
   }
 
   function isOninonWallpaper(filePath) {
-    if (!filePath) return false;
-    const normal = path.resolve(filePath);
-    return normal.startsWith(path.resolve(app.getPath('userData'), 'wallpapers') + path.sep);
-  }
-
-  function expandWindowsEnv(value) {
-    return String(value).replace(/%([^%]+)%/g, (whole, name) => {
-      const key = Object.keys(process.env).find((entry) => entry.toLowerCase() === name.toLowerCase());
-      return key && process.env[key] ? process.env[key] : whole;
-    });
+    return isOninonWallpaperPath(filePath, wallpaperDirectory());
   }
 
   function readWindowsWallpaperPath() {
@@ -68,12 +65,36 @@ function bootstrap() {
         windowsHide: true,
         timeout: 4000,
       });
-      const match = output.match(/WallPaper\s+REG_\w+\s+(.*)/);
       // Theme wallpapers are often stored as REG_EXPAND_SZ values like %APPDATA%\...
-      return match ? expandWindowsEnv(match[1].trim()) : '';
+      return parseRegWallpaper(output);
     } catch {
       return '';
     }
+  }
+
+  function readWindowsWallpaperHistory() {
+    try {
+      const output = execFileSync(
+        'reg',
+        ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Wallpapers'],
+        { encoding: 'utf8', windowsHide: true, timeout: 4000 },
+      );
+      return parseRegHistory(output);
+    } catch {
+      return [];
+    }
+  }
+
+  // The wallpaper that should be on the desktop when Oninon is not showing a live layer.
+  function pickWindowsWallpaper(current) {
+    return pickWallpaper({
+      current,
+      saved: originalWallpaper,
+      history: readWindowsWallpaperHistory(),
+      fallback: windowsDefaultWallpaper(),
+      wallpapersDir: wallpaperDirectory(),
+      exists: fs.existsSync,
+    });
   }
 
   // The Windows wallpaper that ships with the system, used when Oninon never saw the
@@ -148,23 +169,28 @@ function bootstrap() {
       }
       return saved;
     }
-    if (!currentUsable) return '';
-    saveOriginalWallpaper(current);
-    return current;
+    if (currentUsable) {
+      saveOriginalWallpaper(current);
+      return current;
+    }
+    // Oninon's still image is on the desktop and nothing was saved yet (upgrade from an
+    // old version): recover the user's last real wallpaper from Windows' own history.
+    const recovered = pickWindowsWallpaper(current);
+    if (recovered) saveOriginalWallpaper(recovered);
+    return recovered;
   }
 
-  // Windows only: put the user's own wallpaper back and leave a wallpaper the user picked
-  // outside Oninon alone. If no original was saved, use the Windows default instead of
-  // leaving Oninon's still frame on the desktop.
+  // Windows only: remove the live layer, put the user's own wallpaper back and leave a
+  // wallpaper the user picked outside Oninon alone. The wallpaper is always re-applied so
+  // Windows repaints the desktop and no stopped live frame stays on screen. If no original
+  // was saved, recover it from Windows' wallpaper history, then use the Windows default.
   async function restoreOriginalWallpaper() {
     if (process.platform !== 'win32') return;
-    const current = readWindowsWallpaperPath();
-    const currentIsOninon = !current || !fs.existsSync(current) || isOninonWallpaper(current);
-    const target = originalWallpaper && fs.existsSync(originalWallpaper)
-      ? originalWallpaper
-      : windowsDefaultWallpaper();
+    if (live) await live.stop(false);
+    // Let Windows remove the live window before the desktop is repainted.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    const target = pickWindowsWallpaper(readWindowsWallpaperPath());
     if (!target) return;
-    if (!currentIsOninon && current !== target) return;
     await applyStillWallpaper(target);
   }
 
@@ -174,9 +200,7 @@ function bootstrap() {
     if (process.platform !== 'win32') return Promise.resolve();
     const current = readWindowsWallpaperPath();
     if (!current || !isOninonWallpaper(current)) return Promise.resolve();
-    const target = originalWallpaper && fs.existsSync(originalWallpaper)
-      ? originalWallpaper
-      : windowsDefaultWallpaper();
+    const target = pickWindowsWallpaper(current);
     if (!target) return Promise.resolve();
     return applyStillWallpaper(target).then(() => undefined).catch(() => undefined);
   }
@@ -519,8 +543,9 @@ function bootstrap() {
     ipcMain.handle('wallpaper:get-state', () => wallpaperState);
 
     ipcMain.handle('live:get-payload', () => {
-      if (!live || !live.isActive()) return null;
-      const payload = live.getPayload();
+      // The payload is set before the live page loads, so answer right away instead of
+      // waiting for `isActive`. The live window asks for it while the page is still loading.
+      const payload = live ? live.getPayload() : null;
       if (!payload) return null;
       return { scene: payload.scene, assets: payload.assets, name: payload.name };
     });

@@ -56,6 +56,15 @@ function createLiveController({
     } catch {
       // The window may already be destroyed.
     }
+    try {
+      if (process.platform === 'win32') {
+        // Repaint the desktop right away so no stopped live frame stays on screen.
+        // eslint-disable-next-line global-require
+        require('./native/windowsLive.cjs').refreshDesktopWallpaper();
+      }
+    } catch {
+      // Refreshing is best effort.
+    }
   }
 
   /** Stop the live layer. Returns true when a window was actually running. */
@@ -132,6 +141,13 @@ function createLiveController({
     } catch {
       // Optional; desktop-level windows already ignore input on macOS.
     }
+    try {
+      if (typeof win.webContents.setBackgroundThrottling === 'function') {
+        win.webContents.setBackgroundThrottling(false);
+      }
+    } catch {
+      // Throttling is already off through webPreferences.
+    }
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', (event, url) => {
       if (url !== liveUrl) event.preventDefault();
@@ -164,10 +180,23 @@ function createLiveController({
       if (process.platform === 'win32') {
         // Attach while the window is still hidden, then show it inside the desktop layer.
         // Showing first and re-parenting after causes a flash and can leave the window
-        // behind the icons or unpainted on Windows 11.
+        // behind the icons or unpainted on Windows 11. Explorer can still be creating the
+        // wallpaper layer right after login, so try a few times before giving up.
         // eslint-disable-next-line global-require
         const windowsLive = require('./native/windowsLive.cjs');
-        windowsLive.attachToDesktop(win, physicalRectFor(display));
+        let attachError = null;
+        for (let attempt = 0; attempt < 6; attempt += 1) {
+          try {
+            windowsLive.attachToDesktop(win, physicalRectFor(display));
+            attachError = null;
+            break;
+          } catch (error) {
+            attachError = error;
+            await new Promise((resolve) => setTimeout(resolve, 300));
+            if (win.isDestroyed()) break;
+          }
+        }
+        if (attachError) throw attachError;
         win.showInactive();
 
         // Explorer can rebuild WorkerW after a crash or restart. Re-attach only when the

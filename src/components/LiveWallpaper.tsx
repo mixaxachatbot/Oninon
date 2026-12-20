@@ -24,20 +24,32 @@ export function LiveWallpaper() {
 
   useEffect(() => {
     let active = true;
-    bridge
-      .getLivePayload()
-      .then((data) => {
-        if (!active) return;
-        if (data) setPayload(data);
-        else setError('No live wallpaper is active.');
-      })
-      .catch((reason: unknown) => {
-        if (!active) return;
-        console.error('Live wallpaper payload failed', reason);
-        setError('The live wallpaper could not be loaded.');
-      });
+    let timer: number | undefined;
+    let attempts = 0;
+    const load = () => {
+      bridge
+        .getLivePayload()
+        .then((data) => {
+          if (!active) return;
+          if (data) {
+            setPayload(data);
+            return;
+          }
+          // The page can ask before the main process has marked the layer active.
+          attempts += 1;
+          if (attempts < 25) timer = window.setTimeout(load, 100);
+          else setError('No live wallpaper is active.');
+        })
+        .catch((reason: unknown) => {
+          if (!active) return;
+          console.error('Live wallpaper payload failed', reason);
+          setError('The live wallpaper could not be loaded.');
+        });
+    };
+    load();
     return () => {
       active = false;
+      if (timer) window.clearTimeout(timer);
     };
   }, []);
 
@@ -75,6 +87,7 @@ export function LiveWallpaper() {
         renderWidth={renderWidth}
         aspect={aspect}
         initialTime={startTimeForScene(payload.scene)}
+        forceAnimate
         ariaLabel={`${payload.name} live wallpaper`}
       />
     </div>

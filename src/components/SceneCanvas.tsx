@@ -27,6 +27,11 @@ export interface SceneCanvasProps {
   renderWidth?: number;
   aspect?: number;
   initialTime?: number;
+  /**
+   * Keep animating even if the page is hidden, scrolled away or throttled. The desktop
+   * live window sits in the wallpaper layer, where Chromium can pause the frame loop.
+   */
+  forceAnimate?: boolean;
   className?: string;
   style?: CSSProperties;
   ariaLabel?: string;
@@ -46,6 +51,7 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(
       renderWidth = 1280,
       aspect = 16 / 9,
       initialTime,
+      forceAnimate = false,
       className,
       style,
       ariaLabel,
@@ -65,12 +71,14 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(
     const aspectRef = useRef(aspect);
     const imagesRef = useRef<SceneImageMap>({});
     const loadedRef = useRef<{ key: string; image: HTMLImageElement } | null>(null);
+    const forceAnimateRef = useRef(forceAnimate);
 
     sceneRef.current = scene;
     playingRef.current = playing;
     fpsRef.current = fps;
     widthRef.current = renderWidth;
     aspectRef.current = aspect;
+    forceAnimateRef.current = forceAnimate;
 
     useImperativeHandle(
       ref,
@@ -138,10 +146,10 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(
       };
     }, [assetId, assetSrc]);
 
-    // Pause cards that scroll off screen.
+    // Pause cards that scroll off screen. The forced live canvas never pauses.
     useEffect(() => {
       const canvas = canvasRef.current;
-      if (!canvas || typeof IntersectionObserver === 'undefined') return;
+      if (!canvas || forceAnimateRef.current || typeof IntersectionObserver === 'undefined') return;
       const observer = new IntersectionObserver(
         (entries) => {
           const entry = entries[0];
@@ -154,23 +162,24 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(
       );
       observer.observe(canvas);
       return () => observer.disconnect();
-    }, []);
+    }, [forceAnimate]);
 
-    // One requestAnimationFrame loop per canvas. It paints only when needed.
+    // One animation loop per canvas. It paints only when needed. A timer backs up the
+    // frame loop for `forceAnimate` canvases, because Chromium can stop
+    // requestAnimationFrame for a window that sits in the desktop wallpaper layer.
     useEffect(() => {
       let raf = 0;
+      let timer = 0;
       let stopped = false;
-      const paint = () => {
+      let lastRafAt = 0;
+      const clock = () =>
+        typeof performance !== 'undefined' && typeof performance.now === 'function'
+          ? performance.now()
+          : Date.now();
+      const step = (now: number) => {
         const canvas = canvasRef.current;
         if (!canvas) return;
-        const ctx = canvas.getContext('2d', { alpha: false });
-        if (!ctx) return;
-        renderScene(ctx, sceneRef.current, canvas.width, canvas.height, timeRef.current, imagesRef.current);
-      };
-      const tick = (now: number) => {
-        if (stopped) return;
-        raf = requestAnimationFrame(tick);
-        if (!visibleRef.current) return;
+        if (!visibleRef.current && !forceAnimateRef.current) return;
         const interval = 1000 / Math.max(1, Math.min(60, fpsRef.current));
         // Small tolerance: 60 Hz displays often report timestamps a hair under 16.67 ms apart.
         // Without it every second frame would be skipped and animation would drop to 30 FPS.
@@ -183,14 +192,32 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(
         }
         needsPaintRef.current = false;
         lastPaintRef.current = now;
-        paint();
+        const ctx = canvas.getContext('2d', { alpha: false });
+        if (!ctx) return;
+        renderScene(ctx, sceneRef.current, canvas.width, canvas.height, timeRef.current, imagesRef.current);
+      };
+      const tick = (now: number) => {
+        if (stopped) return;
+        raf = requestAnimationFrame(tick);
+        lastRafAt = now;
+        step(now);
       };
       raf = requestAnimationFrame(tick);
+      if (forceAnimateRef.current) {
+        timer = window.setInterval(() => {
+          if (stopped) return;
+          const now = clock();
+          // The frame loop is healthy, nothing to do.
+          if (lastRafAt > 0 && now - lastRafAt < 250) return;
+          step(now);
+        }, 33);
+      }
       return () => {
         stopped = true;
         cancelAnimationFrame(raf);
+        if (timer) window.clearInterval(timer);
       };
-    }, []);
+    }, [forceAnimate]);
 
     return (
       <canvas
