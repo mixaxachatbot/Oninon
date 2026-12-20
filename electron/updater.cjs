@@ -78,7 +78,12 @@ function selectAsset(assets, options = {}) {
   const find = (pattern) => list.find((asset) => pattern.test(asset.name)) || null;
 
   if (platform === 'win32') {
-    return find(arm ? /-win-arm64\.exe$/i : /-win-x64\.exe$/i);
+    // Windows ships and updates as a portable .rar archive. Older releases only had the
+    // NSIS .exe setup, so keep the .exe as a fallback.
+    return (
+      find(arm ? /-win-arm64\.rar$/i : /-win-x64\.rar$/i) ||
+      find(arm ? /-win-arm64\.exe$/i : /-win-x64\.exe$/i)
+    );
   }
   if (platform === 'darwin') {
     return find(arm ? /-mac-arm64\.zip$/i : /-mac-x64\.zip$/i);
@@ -101,6 +106,7 @@ function selectAsset(assets, options = {}) {
 /** What kind of installer a release file is. */
 function assetKind(name) {
   const value = String(name || '').toLowerCase();
+  if (value.endsWith('.rar')) return 'rar';
   if (value.endsWith('.exe')) return 'nsis';
   if (value.endsWith('.zip')) return 'mac-zip';
   if (value.endsWith('.appimage')) return 'appimage';
@@ -143,6 +149,7 @@ async function withTimeout(doFetch, url, init, timeoutMs = CHECK_TIMEOUT_MS) {
 /** File names that the release workflow uploads for a version. */
 function fallbackAssets(repo, version) {
   return [
+    `oninon-${version}-win-x64.rar`,
     `oninon-${version}-win-x64.exe`,
     `oninon-${version}-mac-arm64.zip`,
     `oninon-${version}-mac-x64.zip`,
@@ -298,6 +305,52 @@ async function findPackageExecutable(root) {
 }
 
 /**
+ * Extract a Windows .rar update. Uses the tar.exe that ships with Windows 10 and 11
+ * (which reads RAR archives), then UnRAR from WinRAR when the computer has it.
+ */
+async function extractWindowsRar(filePath, extractDir) {
+  await fsp.rm(extractDir, { recursive: true, force: true });
+  await fsp.mkdir(extractDir, { recursive: true });
+  const systemRoot = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
+  const attempts = [
+    [path.join(systemRoot, 'System32', 'tar.exe'), ['-xf', filePath, '-C', extractDir]],
+    ['C:\\Program Files\\WinRAR\\UnRAR.exe', ['x', '-o+', '-idq', filePath, `${extractDir}\\`]],
+    ['C:\\Program Files (x86)\\WinRAR\\UnRAR.exe', ['x', '-o+', '-idq', filePath, `${extractDir}\\`]],
+  ];
+  let lastError = null;
+  for (const [command, args] of attempts) {
+    try {
+      await runCommand(command, args);
+      return extractDir;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError || new Error('The update archive could not be opened on this computer.');
+}
+
+/** Find oninon.exe inside an extracted update folder. */
+async function findOninonExe(root) {
+  let entries = [];
+  try {
+    entries = await fsp.readdir(root, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  const direct = entries.find(
+    (entry) => entry.isFile() && entry.name.toLowerCase() === 'oninon.exe',
+  );
+  if (direct) return path.join(root, direct.name);
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      const nested = await findOninonExe(path.join(root, entry.name));
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+
+/**
  * Install a downloaded update for the current platform, without any user prompt.
  * The heavy work runs from a detached helper so it can finish after this process exits.
  */
@@ -310,7 +363,36 @@ async function installUpdate(options) {
     appImagePath = '',
     spawnImpl = spawn,
     pid = process.pid,
+    extractImpl = extractWindowsRar,
   } = options;
+
+  if (kind === 'rar') {
+    // Windows updates are portable .rar archives. Extract the new version, then wait for
+    // this app to exit, copy the new files into the current app folder and open it again.
+    const extractDir = `${filePath}.extracted`;
+    await extractImpl(filePath, extractDir);
+    const extractedExe = await findOninonExe(extractDir);
+    if (!extractedExe) throw new Error('The update file did not contain the Oninon app.');
+    const appDir = path.dirname(executablePath || extractedExe);
+    const targetExe = executablePath || extractedExe;
+    const sameDir = path.resolve(appDir).toLowerCase() === path.resolve(extractDir).toLowerCase();
+    const parts = ['ping -n 4 127.0.0.1 >nul'];
+    if (!sameDir) {
+      // Copy only newer or different files. Never delete anything in the app folder,
+      // because the user may have extracted the archive into a normal folder.
+      parts.push(
+        `robocopy "${extractDir}" "${appDir}" /E /IS /NFL /NDL /NJH /NJS /NP /R:3 /W:1 >nul`,
+      );
+    }
+    if (relaunch) parts.push(`start "" "${targetExe}"`);
+    const child = spawnImpl('cmd.exe', ['/d', '/s', '/c', parts.join(' & ')], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    if (child && typeof child.unref === 'function') child.unref();
+    return { ok: true };
+  }
 
   if (kind === 'nsis') {
     // Silent setup (/S) installs for the current user without a window. Wait about

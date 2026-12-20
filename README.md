@@ -16,7 +16,7 @@ The app itself is black and white, so the backgrounds are the only colour on scr
 
 Installers are built by GitHub Actions on real Windows, macOS and Linux runners and attached to the latest [GitHub Release](https://github.com/mixaxachatbot/backround-maker/releases):
 
-- **Windows 11:** `oninon-<version>-win-x64.exe` — NSIS installer.
+- **Windows 11:** `oninon-<version>-win-x64.rar` — extract the archive and run `oninon.exe`. Releases also keep the `.exe` setup installer so older installed versions can still update.
 - **macOS:** `oninon-<version>-mac-arm64.dmg` / `.zip` for Apple Silicon, and `oninon-<version>-mac-x64.dmg` / `.zip` for Intel Macs.
 - **Linux:** `oninon-<version>-linux-x86_64.AppImage` (runs on most Linux distros) and `.deb` (amd64, for Ubuntu and Debian).
 - **Chromebook:** use the [browser version](https://backround-maker-u9pzqx.freebuff.site) or its [GitHub Pages mirror](https://mixaxachatbot.github.io/backround-maker/) in Chrome (no install needed), or install `oninon-<version>-chromebook-amd64.deb` for Intel and AMD Chromebooks, and `oninon-<version>-chromebook-arm64.deb` for ARM Chromebooks, in the Linux terminal. See [Chromebook](#chromebook).
@@ -33,7 +33,7 @@ Oninon updates itself. You do not need to open the releases page again after the
 - **At every normal start:** the app also checks for a newer release before it opens. If the app is not on the newest version, Oninon shows a single update screen with the version number and a progress bar. There is no Skip button. The app opens by itself after the new version is installed and the app restarts.
 - **No internet or a busy server:** the update screen shows a Retry button, and Oninon also tries again by itself every 8 seconds. Oninon stays locked until the check and the update succeed. The check tries the new repository name first, the old repository name second, then the public release page (which is not rate limited and follows the repository rename), so a rename or GitHub API limit never leaves the app stuck on an offline screen.
 - **Per platform:**
-  - **Windows:** downloads the `.exe` installer and runs it silently (`/S`), then opens the new version.
+  - **Windows:** downloads the `.rar` archive, extracts it, replaces the app files and opens the new version. Older versions first update with the `.exe` installer.
   - **macOS:** downloads the `.zip`, replaces the app in its folder, clears the quarantine flag and opens it.
   - **Linux:** replaces the running AppImage, or unpacks the `.deb` into your user data folder and runs it from there. No administrator password is needed.
   - **Chromebook (Linux app):** unpacks the `.deb` for your processor into your user data folder and runs it from there.
@@ -215,7 +215,7 @@ The renderer tests run every preset at multiple sizes and times against a strict
 
 The release workflow takes the version from `package.json` (next patch number on every push, for example `v1.1.2` or `v1.0.11`) and writes the current version line above and the list below on every update. Each release note has one changelog list and a short status message that always says **Working**. While the release files are still uploading it says: *Until I release vX.Y.Z (soon) stay tuned or when released update Oninon either by downloading or auto updating in the app itself.* When all files are attached it says: *Get vX.Y.Z or auto update in Oninon.*
 
-A new release stays a draft on GitHub while the files are still uploading, so installed apps cannot see it. It is published only after every file is attached and the notes switch to the released text. Oninon only updates to a version whose release note is released (the app ignores a newer version that still says *Until I release ... stay tuned* or has no released text yet, and checks again quietly every 20 seconds until it changes). On Windows the update file is the setup installer (`oninon-<version>-win-x64.exe`, silent `/S` install for the current user). After the silent install Oninon starts the installed app from `%LOCALAPPDATA%\Programs\oninon\oninon.exe`, so a copy that was started from the old single-file build (a temporary folder) still ends up on the new installed version.
+A new release stays a draft on GitHub while the files are still uploading, so installed apps cannot see it. It is published only after every file is attached and the notes switch to the released text. Oninon only updates to a version whose release note is released (the app ignores a newer version that still says *Until I release ... stay tuned* or has no released text yet, and checks again quietly every 20 seconds until it changes). On Windows the update file is the portable archive (`oninon-<version>-win-x64.rar`). Oninon downloads it, extracts it with `tar.exe`, waits for the app to exit, copies the new files into the app folder and starts `oninon.exe` again. Releases up to `v1.1.8` used the `.exe` setup installer (`/S` silent install), so the `.exe` stays in the release as a fallback for those versions.
 
 <!-- changelog:start -->
 - **v1.1.8** (2026-12-20) — **Working**. Get v1.1.8 or auto update in Oninon.

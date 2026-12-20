@@ -90,12 +90,34 @@ jobs:
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
+      # The Windows app is delivered and updated as a portable .rar archive of the
+      # unpacked app. Extract it and run oninon.exe; the app checks GitHub at start.
+      - name: Pack Windows portable .rar
+        if: matrix.name == 'windows-x64'
+        shell: pwsh
+        run: |
+          choco install winrar -y --no-progress
+          $rar = 'C:\Program Files\WinRAR\rar.exe'
+          if (-not (Test-Path $rar)) { throw 'rar.exe was not installed.' }
+          $version = node -p "require('./package.json').version"
+          $archive = Join-Path $PWD "release\oninon-$version-win-x64.rar"
+          Push-Location 'release\win-unpacked'
+          try {
+            & $rar a -ma4 -idq -r $archive '*'
+            if ($LASTEXITCODE -ne 0) { throw "rar failed with exit code $LASTEXITCODE" }
+          } finally {
+            Pop-Location
+          }
+          if (-not (Test-Path $archive)) { throw 'The .rar file was not created.' }
+          Get-Item $archive | Select-Object Name, Length
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: oninon-${{ matrix.name }}
           path: |
             release/*.exe
+            release/*.rar
             release/*.AppImage
             release/*.deb
           if-no-files-found: error

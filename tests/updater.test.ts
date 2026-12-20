@@ -81,6 +81,20 @@ describe('update version helpers', () => {
     expect(selectAsset(RELEASE_ASSETS, { platform: 'win32', arch: 'x64' })?.name).toBe(
       'oninon-1.0.1-win-x64.exe',
     );
+    const withRar = [
+      ...RELEASE_ASSETS,
+      {
+        name: 'oninon-1.0.1-win-x64.rar',
+        size: 12,
+        browser_download_url: 'https://example.test/oninon-1.0.1-win-x64.rar',
+      },
+    ];
+    expect(selectAsset(withRar, { platform: 'win32', arch: 'x64' })?.name).toBe(
+      'oninon-1.0.1-win-x64.rar',
+    );
+    expect(selectAsset(withRar, { platform: 'darwin', arch: 'arm64' })?.name).toBe(
+      'oninon-1.0.1-mac-arm64.zip',
+    );
     expect(selectAsset(RELEASE_ASSETS, { platform: 'darwin', arch: 'arm64' })?.name).toBe(
       'oninon-1.0.1-mac-arm64.zip',
     );
@@ -106,6 +120,7 @@ describe('update version helpers', () => {
   });
 
   it('maps file names to installer kinds', () => {
+    expect(assetKind('oninon-1.0.1-win-x64.rar')).toBe('rar');
     expect(assetKind('oninon-1.0.1-win-x64.exe')).toBe('nsis');
     expect(assetKind('oninon-1.0.1-mac-arm64.zip')).toBe('mac-zip');
     expect(assetKind('oninon-1.0.1-linux-x86_64.AppImage')).toBe('appimage');
@@ -200,7 +215,7 @@ describe('update downloads', () => {
     expect(release.tag_name).toBe('v1.0.12');
     expect(
       selectAsset(release.assets, { platform: 'win32', arch: 'x64' })?.browser_download_url,
-    ).toBe('https://github.com/mixaxachatbot/Oninon/releases/download/v1.0.12/oninon-1.0.12-win-x64.exe');
+    ).toBe('https://github.com/mixaxachatbot/Oninon/releases/download/v1.0.12/oninon-1.0.12-win-x64.rar');
     expect(fetchImpl.mock.calls[1][0]).toContain('backround-maker');
     expect(fetchImpl.mock.calls[2][0]).toBe('https://github.com/mixaxachatbot/Oninon/releases/latest');
   });
@@ -314,6 +329,44 @@ describe('forced update controller', () => {
     const downloadsAfterSecond = fetchImpl.mock.calls.filter(([url]) => !String(url).includes('/releases/latest')).length;
     expect(downloadsAfterFirst).toBe(1);
     expect(downloadsAfterSecond).toBe(1);
+  });
+
+  it('downloads the .rar archive instead of the .exe on Windows when both exist', async () => {
+    const dir = makeTempDir('win-rar');
+    const installed: Array<Record<string, unknown>> = [];
+    const assets = [
+      {
+        name: 'oninon-1.0.1-win-x64.rar',
+        size: 12,
+        browser_download_url: 'https://example.test/oninon-1.0.1-win-x64.rar',
+      },
+      {
+        name: 'oninon-1.0.1-win-x64.exe',
+        size: 12,
+        browser_download_url: 'https://example.test/oninon-1.0.1-win-x64.exe',
+      },
+    ];
+    const fetchImpl = vi.fn(async (url: string) =>
+      url.includes('/releases/latest') ? releaseResponse('v1.0.1', assets) : binaryResponse(),
+    );
+    const controller = createUpdateController({
+      currentVersion: VERSION,
+      platform: 'win32',
+      arch: 'x64',
+      userDataPath: dir,
+      fetchImpl,
+      installImpl: async (options: Record<string, unknown>) => {
+        installed.push(options);
+        return { ok: true };
+      },
+    });
+    const final = await controller.run();
+    expect(final.status).toBe('installing');
+    expect(installed[0]).toMatchObject({ kind: 'rar', version: '1.0.1' });
+    expect(installed[0].filePath).toBe(path.join(dir, 'updates', 'oninon-1.0.1-win-x64.rar'));
+    expect(fs.existsSync(installed[0].filePath as string)).toBe(true);
+    const downloadUrl = fetchImpl.mock.calls.map(([url]) => String(url)).find((url) => !url.includes('/releases/latest'));
+    expect(downloadUrl).toBe('https://example.test/oninon-1.0.1-win-x64.rar');
   });
 
   it('passes relaunch=false for the hidden login start', async () => {
@@ -519,6 +572,83 @@ describe('Windows installer launch', () => {
     const script = (spawnImpl.mock.calls[0] as unknown as [string, string[]])[1][3];
     expect(script).toContain('/S');
     expect(script).not.toContain('start ""');
+  });
+});
+
+describe('Windows .rar update install', () => {
+  it('extracts the archive, copies the new files over the app folder and starts the app again', async () => {
+    const dir = makeTempDir('rar-install');
+    const filePath = path.join(dir, 'oninon-1.0.1-win-x64.rar');
+    fs.writeFileSync(filePath, 'rar');
+    const extractDir = `${filePath}.extracted`;
+    const appDir = path.join(dir, 'app');
+    const spawnImpl = vi.fn(() => ({ unref: vi.fn() }));
+    const result = await installUpdate({
+      kind: 'rar',
+      filePath,
+      relaunch: true,
+      executablePath: path.join(appDir, 'oninon.exe'),
+      spawnImpl,
+      extractImpl: async (_file: string, target: string) => {
+        fs.mkdirSync(target, { recursive: true });
+        fs.writeFileSync(path.join(target, 'oninon.exe'), 'new-oninon');
+        return target;
+      },
+    });
+    expect(result).toEqual({ ok: true });
+    expect(spawnImpl).toHaveBeenCalledTimes(1);
+    const [command, args, options] = spawnImpl.mock.calls[0] as unknown as [
+      string,
+      string[],
+      Record<string, unknown>,
+    ];
+    expect(command).toBe('cmd.exe');
+    expect(args.slice(0, 3)).toEqual(['/d', '/s', '/c']);
+    const script = args[3];
+    expect(script).toContain('ping -n 4 127.0.0.1 >nul');
+    expect(script).toContain(`robocopy "${extractDir}" "${appDir}" /E /IS`);
+    expect(script).not.toContain('/MIR');
+    expect(script).toContain(`start "" "${path.join(appDir, 'oninon.exe')}"`);
+    expect(options).toMatchObject({ detached: true, stdio: 'ignore', windowsHide: true });
+  });
+
+  it('does not start the app for the hidden login start', async () => {
+    const dir = makeTempDir('rar-hidden');
+    const filePath = path.join(dir, 'oninon-1.0.1-win-x64.rar');
+    const spawnImpl = vi.fn(() => ({ unref: vi.fn() }));
+    await installUpdate({
+      kind: 'rar',
+      filePath,
+      relaunch: false,
+      executablePath: path.join(dir, 'app', 'oninon.exe'),
+      spawnImpl,
+      extractImpl: async (_file: string, target: string) => {
+        fs.mkdirSync(target, { recursive: true });
+        fs.writeFileSync(path.join(target, 'oninon.exe'), 'new-oninon');
+        return target;
+      },
+    });
+    const script = (spawnImpl.mock.calls[0] as unknown as [string, string[]])[1][3];
+    expect(script).toContain('robocopy');
+    expect(script).not.toContain('start ""');
+  });
+
+  it('fails when the extracted archive has no Oninon app', async () => {
+    const dir = makeTempDir('rar-empty');
+    const filePath = path.join(dir, 'oninon-1.0.1-win-x64.rar');
+    await expect(
+      installUpdate({
+        kind: 'rar',
+        filePath,
+        relaunch: true,
+        executablePath: path.join(dir, 'app', 'oninon.exe'),
+        spawnImpl: vi.fn(() => ({ unref: vi.fn() })),
+        extractImpl: async (_file: string, target: string) => {
+          fs.mkdirSync(target, { recursive: true });
+          return target;
+        },
+      }),
+    ).rejects.toThrow('did not contain the Oninon app');
   });
 });
 
