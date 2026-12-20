@@ -16,10 +16,19 @@ The app itself is black and white, so the backgrounds are the only colour on scr
 
 Installers are built by GitHub Actions on real Windows, macOS and Linux runners and attached to the latest [GitHub Release](https://github.com/mixaxachatbot/backround-maker/releases):
 
-- **Windows 11:** `oninon-<version>-win-x64.rar` — extract the archive and run `oninon.exe`. Releases also keep the `.exe` setup installer so older installed versions can still update.
-- **macOS:** `oninon-<version>-mac-arm64.dmg` / `.zip` for Apple Silicon, and `oninon-<version>-mac-x64.dmg` / `.zip` for Intel Macs.
+**Which file is Rust?** Look at the file name:
+
+- **Rust test builds** have `-rust` in the name. They are built with Rust (Tauri) and exist only for macOS and Windows today. The app is called **Oninon Rust** and shows `-rust` in the version at the bottom of the sidebar.
+- **Not Rust (regular Oninon)** files have no `-rust` in the name. They are built with Electron, and also cover Linux and Chromebook.
+
+- **Windows 11:** `oninon-<version>-win-x64.rar` — extract the archive and run `oninon.exe`. Releases also keep the `.exe` setup installer so older installed versions can still update. (Not Rust; Electron.)
+- **macOS:** `oninon-<version>-mac-arm64.dmg` / `.zip` for Apple Silicon, and `oninon-<version>-mac-x64.dmg` / `.zip` for Intel Macs. (Not Rust; Electron.)
+- **Windows 11 (Rust test build):** `oninon-<version>-win-x64-rust-setup.exe` (installer) or `oninon-<version>-win-x64-rust-portable.zip` (extract and run `oninon-rust.exe`).
+- **macOS (Rust test build):** `oninon-<version>-mac-arm64-rust.dmg` / `.zip` for Apple Silicon, and `oninon-<version>-mac-x64-rust.dmg` / `.zip` for Intel Macs.
 - **Linux:** `oninon-<version>-linux-x86_64.AppImage` (runs on most Linux distros) and `.deb` (amd64, for Ubuntu and Debian).
 - **Chromebook:** use the [browser version](https://backround-maker-u9pzqx.freebuff.site) or its [GitHub Pages mirror](https://mixaxachatbot.github.io/backround-maker/) in Chrome (no install needed), or install `oninon-<version>-chromebook-amd64.deb` for Intel and AMD Chromebooks, and `oninon-<version>-chromebook-arm64.deb` for ARM Chromebooks, in the Linux terminal. See [Chromebook](#chromebook).
+
+The Rust test builds can set still and live wallpapers, export PNGs, keep scenes and uploads on your device, sign in, and use Community. They do not auto-update yet. Both Rust builds are unsigned test builds, so macOS and Windows may ask you to allow them the first time.
 
 You can also open the repository's **Actions** tab, run **Build desktop apps** yourself, and download the installers from the run's artifacts.
 
@@ -27,11 +36,11 @@ The first time Oninon starts, it prints a short hello message in the terminal wh
 
 ## Automatic updates
 
-Oninon updates itself. You do not need to open the releases page again after the first install.
+Oninon updates itself. You do not need to open the releases page again after the first install. The Rust test builds do not auto-update yet; these steps apply to the regular Electron (not Rust) builds.
 
 - **At login:** Oninon adds a hidden start-up entry. When the computer turns on or you log in, a hidden Oninon process checks GitHub for a newer release, downloads it and installs it in the background. No window opens and no question is asked.
-- **At every normal start:** the app also checks for a newer release before it opens. If the app is not on the newest version, Oninon shows a single update screen with the version number and a progress bar. There is no Skip button. The app opens by itself after the new version is installed and the app restarts.
-- **No internet or a busy server:** the update screen shows a Retry button, and Oninon also tries again by itself every 8 seconds. Oninon stays locked until the check and the update succeed. The check tries the new repository name first, the old repository name second, then the public release page (which is not rate limited and follows the repository rename), so a rename or GitHub API limit never leaves the app stuck on an offline screen.
+- **At every normal start:** Oninon opens at once and checks for a newer release in the background. If an update is found, Oninon downloads and unpacks it quietly while you keep using the app. When it is ready, a small note in the sidebar shows a **Restart** button. Without a click, the update installs when you quit Oninon, and the next launch opens the new version.
+- **No internet or a busy server:** the sidebar shows a small note with a Retry button, and Oninon tries again by itself after 5 minutes. Oninon stays open and usable the whole time. The check tries the new repository name first, the old repository name second, then the public release page (which is not rate limited and follows the repository rename), so a rename or GitHub API limit never blocks the app. After a normal check Oninon looks again every 6 hours while it stays open.
 - **Per platform:**
   - **Windows:** downloads the `.rar` archive, extracts it, replaces the app files and opens the new version. Older versions first update with the `.exe` installer.
   - **macOS:** downloads the `.zip`, replaces the app in its folder, clears the quarantine flag and opens it.
@@ -57,7 +66,7 @@ Oninon updates itself. You do not need to open the releases page again after the
   - Uploaded images can be set directly as still wallpapers or opened in the Studio as a backdrop.
   - Saved scenes with live thumbnails: open them in the Studio to rename or change them, apply them straight from the Library, or delete with confirmation. Deleting an upload warns you when a saved scene uses it and shows that scene falling back to its gradient.
 - **Live desktop** — a click-through, borderless animated wallpaper that sits on the desktop layer, with live editing preview using the exact same renderer.
-- **60 FPS wallpapers** — the live desktop window and the Studio preview render at 60 frames per second. The frame timer allows for small 60 Hz jitter so no second frame is skipped, and the live window backing resolution is capped at 1920 px wide so 4K screens stay smooth. Gallery cards animate only while they are on screen.
+- **60 FPS wallpapers** — the live desktop window and the Studio preview render at 60 frames per second. The frame timer allows for small 60 Hz jitter so no second frame is skipped, and the live window backing resolution is capped at 1920 px wide so 4K screens stay smooth. Gallery cards show a cached still preview at once and animate only while they are on screen.
 - **Still wallpapers** — apply or export as PNG at Full HD (1920 × 1080), QHD (2560 × 1440) or 4K (3840 × 2160).
 - **Settings tab** — account card, default wallpaper mode and size, background music switch, track picker and volume, a 60 FPS note, app version, and a button to replay the introduction.
 - **Theme customizer** — pick **Dark**, **Light** or **System** (follows the computer), an accent colour (mono, blue, violet, pink, orange, green or teal), a background tint (neutral, warm or cool) and a Reduce motion switch. The theme is saved with your settings and applied before the first paint.
@@ -156,12 +165,17 @@ npm run dist:mac     # macOS: DMG + ZIP (uses build/entitlements.mac.plist)
 npm run dist:linux   # Linux: AppImage + .deb
 npm run dist:chromebook   # Chromebook: .deb (the architecture of the current machine)
 npm run dist         # whatever the current OS supports
+npm run dist:rust:mac   # Rust test build: macOS .app bundle (run on macOS)
+npm run dist:rust:win   # Rust test build: Windows NSIS installer (run on Windows)
 ```
 
 Artifacts are written to `release/`. The **Build desktop apps** GitHub Actions workflow runs these commands on GitHub's Windows, macOS, Linux and ARM64 Linux runners. A `prepare` job first picks the next free patch version above `package.json` (it keeps bumping while a release with that tag already exists) and passes those version files to every build job, so each push to `main` publishes a new tag (`v<version>`) with all installers attached. The bumped version is not pushed back to `main`. App icons are generated from the SVG mark by `npm run icons` into `build/icon.png`, `icon.ico`, `icon.icns` and `icon.svg`.
 
+The same workflow also builds the **Rust test builds** with Tauri: macOS arm64 and x64 `.app` bundles (packed as `.zip` and `.dmg`, signed ad hoc) and a Windows x64 NSIS installer plus a portable `.zip`. `node scripts/sync-rust-version.mjs` copies the release version into `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml` before the Rust build. Rust files carry `-rust` in the name and the app is called **Oninon Rust**.
+
 ## Platform notes and permissions
 
+- **Rust test builds (macOS and Windows):** they are unsigned. On macOS, right-click the app and choose **Open** the first time (or use **System Settings → Privacy & Security → Open Anyway**). The first still wallpaper asks for permission to control **System Events**; allow **Oninon Rust** under **System Settings → Privacy & Security → Automation**. On Windows 11, if SmartScreen asks, choose **More info → Run anyway**. The Rust build sets still wallpapers with `osascript` on macOS and PowerShell + `SystemParametersInfoW` on Windows. Live desktop uses a desktop-level window on macOS, and attaches the window to the `WorkerW` desktop layer on Windows (the same Win32 calls as the Electron build). On Windows, the Rust build remembers the wallpaper you had before it sets a still one and puts it back when you quit. The Rust test build does not include the auto-updater, the hidden login start, or Linux and Chromebook build targets.
 - **macOS:** the first still wallpaper asks for permission to control **System Events**. Allow Oninon under **System Settings → Privacy & Security → Automation**. The app includes the `NSAppleEventsUsageDescription` message and automation entitlement for packaged builds. If access is denied, the error message points to that settings pane.
 - **Windows 11:** still wallpapers are set with the "Fill" style through `SystemParametersInfoW`. Live wallpapers use `koffi` to call Win32 APIs and attach the renderer window to the `WorkerW` layer: it handles the classic top-level WorkerW and the Windows 11 24H2+ child WorkerW under `Progman`, makes the window a fully opaque layered child so DWM composites it behind the icons, and turns off Chromium's native window occlusion check so the animation keeps painting while it sits under the desktop icons. Live mode leaves the desktop wallpaper untouched, so quitting removes the live layer and shows your own wallpaper again; still wallpapers put the original back on quit, and a stuck Oninon wallpaper is repaired at startup. `koffi` is unpacked from the app archive so its native module loads in packaged builds.
 - **Chromebook:** Oninon detects the ChromeOS Linux environment from `/dev/.cros_milestone`, `/opt/google/cros-containers` or the hostname `penguin`. It does not try to call Linux wallpaper tools there. Instead, **Set still wallpaper** and **Start live desktop** save a PNG in `Pictures/oninon` (inside **Linux files**) and show the path to pick in ChromeOS **Settings → Wallpaper → Custom**. In the browser version, Oninon detects ChromeOS from the browser user agent and downloads a PNG with the same instructions. Chromebook `.deb` files accept both the old and the new package names (`libgtk-3-0t64 | libgtk-3-0`, `libatspi2.0-0t64 | libatspi2.0-0`, `libasound2t64 | libasound2`, `libcups2t64 | libcups2`), so they install on both the Debian 12 environment and the Debian 13 Baguette environment in ChromeOS 147 and newer.
@@ -195,7 +209,18 @@ build/                  App icons and macOS entitlements
 public/                 Web app manifest, service worker and PWA icons
 worker/
   index.js              Hosted worker: sign-in page, auth, community API, error reports, D1 schema
+src-tauri/
+  Cargo.toml, build.rs, tauri.conf.json, Info.plist, capabilities/, icons/
+  src/main.rs, lib.rs  Rust (Tauri) test shell, IPC commands, app lifecycle, sign-in commands
+  src/wallpaper.rs     PNG checks, still wallpaper (macOS/Windows), restore own wallpaper on quit
+  src/live.rs          Live desktop window controller
+  src/macos_live.rs    Desktop-level window on macOS
+  src/windows_live.rs  WorkerW attach and re-attach on Windows
+  src/auth.rs          Browser sign-in hand-off
+public/
+  tauri-bridge.js       window.oninon bridge for the Rust test build (inactive in Electron/browser)
 scripts/make-icons.mjs  Icon generator (app icons and public/icons)
+scripts/sync-rust-version.mjs Copies the release version into src-tauri/
 scripts/sync-readme.mjs Rewrites the version line and version history in README.md for each release
 scripts/build-worker.mjs Bundles worker/index.js with esbuild for the hosted site
 .github/workflows/      GitHub Actions build for Windows, macOS, Linux and Chromebook installers, README update, and publish of the web version to GitHub Pages
@@ -204,7 +229,7 @@ scripts/build-worker.mjs Bundles worker/index.js with esbuild for the hosted sit
 ## Tests
 
 ```bash
-npm test          # 98 tests: scenes, renderer, uploads, native scripts, live controller, main-process IPC, first-launch greeting, auto-update and the error helper
+npm test          # 121 tests: scenes, renderer, uploads, native scripts, live controller, main-process IPC, first-launch greeting, auto-update and the error helper
 npm run typecheck
 npm run build
 ```
@@ -215,7 +240,7 @@ The renderer tests run every preset at multiple sizes and times against a strict
 
 The release workflow takes the version from `package.json` (next patch number on every push, for example `v1.1.2` or `v1.0.11`) and writes the current version line above and the list below on every update. Each release note has one changelog list and a short status message that always says **Working**. While the release files are still uploading it says: *Until I release vX.Y.Z (soon) stay tuned or when released update Oninon either by downloading or auto updating in the app itself.* When all files are attached it says: *Get vX.Y.Z or auto update in Oninon.*
 
-A new release stays a draft on GitHub while the files are still uploading, so installed apps cannot see it. It is published only after every file is attached and the notes switch to the released text. Oninon only updates to a version whose release note is released (the app ignores a newer version that still says *Until I release ... stay tuned* or has no released text yet, and checks again quietly every 20 seconds until it changes). On Windows the update file is the portable archive (`oninon-<version>-win-x64.rar`). Oninon downloads it, extracts it with `tar.exe`, waits for the app to exit, copies the new files into the app folder and starts `oninon.exe` again. Releases up to `v1.1.8` used the `.exe` setup installer (`/S` silent install), so the `.exe` stays in the release as a fallback for those versions.
+A new release stays a draft on GitHub while the files are still uploading, so installed apps cannot see it. It is published only after every file is attached and the notes switch to the released text. Oninon only updates to a version whose release note is released (the app ignores a newer version that still says *Until I release ... stay tuned* or has no released text yet, and checks again quietly every 60 seconds until it changes). Updates never block the app: the window opens at once, the download and unpack run in the background, and the update installs on **Restart** or when Oninon quits. A hidden login start checks and installs without opening a window. On Windows the update file is the portable archive (`oninon-<version>-win-x64.rar`). Oninon downloads it, extracts it with `tar.exe`, waits for the app to exit, copies the new files into the app folder and starts `oninon.exe` again. Releases up to `v1.1.8` used the `.exe` setup installer (`/S` silent install), so the `.exe` stays in the release as a fallback for those versions.
 
 <!-- changelog:start -->
 - **v1.1.8** (2026-12-20) — **Working**. Get v1.1.8 or auto update in Oninon.

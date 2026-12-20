@@ -26,7 +26,10 @@
     "dist:linux": "npm run build && electron-builder --linux --publish never",
     "dist:chromebook": "npm run build && electron-builder --linux deb --publish never --config.artifactName='oninon-${version}-chromebook-${arch}.${ext}'",
     "dist:win": "npm run build && electron-builder --win --publish never",
-    "dist:mac": "npm run build && electron-builder --mac --publish never"
+    "dist:mac": "npm run build && electron-builder --mac --publish never",
+    "dist:rust:mac": "npm run build && tauri build --bundles app",
+    "dist:rust:win": "npm run build && tauri build --bundles nsis",
+    "tauri": "tauri"
   },
   "dependencies": {
     "@freebuff/auth": "^0.1.0",
@@ -35,6 +38,7 @@
   "devDependencies": {
     "@fontsource-variable/inter": "^5.3.2",
     "@fontsource-variable/space-grotesk": "^5.3.1",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

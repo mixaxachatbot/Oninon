@@ -6,3 +6,5 @@ release/
 .vite/
 coverage/
 shots/
+src-tauri/target/
+src-tauri/gen/
