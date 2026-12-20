@@ -14,6 +14,9 @@ export const SCENE_STYLES = [
   'topography',
   'spheres',
   'swirl',
+  'hills',
+  'silk',
+  'aura',
 ] as const;
 export type SceneStyle = (typeof SCENE_STYLES)[number];
 
@@ -29,6 +32,9 @@ export const SCENE_STYLE_LABELS: Record<SceneStyle, string> = {
   topography: 'Contour map',
   spheres: 'Glass spheres',
   swirl: 'Swirl fan',
+  hills: 'Rolling hills',
+  silk: 'Satin folds',
+  aura: 'Colour aura',
 };
 
 export type WallpaperMode = 'live' | 'still';

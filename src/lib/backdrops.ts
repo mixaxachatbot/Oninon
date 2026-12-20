@@ -980,6 +980,407 @@ function drawSwirl(ctx: Ctx, scene: Scene, w: number, h: number, t: number): voi
   ctx.restore();
 }
 
+/** Rolling hills, soft light and calm water: a quiet landscape built for still wallpapers. */
+function drawHills(ctx: Ctx, scene: Scene, w: number, h: number, t: number): void {
+  const [base, mid, accent] = scene.colors;
+  const p = phases(scene.seed, 311, 44);
+  const waterY = h * 0.855;
+
+  const sky = ctx.createLinearGradient(0, 0, 0, h * 0.86);
+  sky.addColorStop(0, mix(base, '#03040a', 0.42));
+  sky.addColorStop(0.28, base);
+  sky.addColorStop(0.58, mix(base, mid, 0.55));
+  sky.addColorStop(0.82, mid);
+  sky.addColorStop(1, mix(mid, accent, 0.62));
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, h);
+
+  const sunX = w * (0.26 + p[0] * 0.48);
+  const sunY = h * (0.2 + p[1] * 0.14);
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  const glowRadius = Math.max(w, h) * (0.42 + p[2] * 0.16);
+  const glow = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, glowRadius);
+  glow.addColorStop(0, rgba(lighten(accent, 0.35), 0.5));
+  glow.addColorStop(0.22, rgba(mix(accent, mid, 0.4), 0.3));
+  glow.addColorStop(0.55, rgba(mid, 0.15));
+  glow.addColorStop(1, rgba(mid, 0));
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, w, h);
+
+  const coreRadius = Math.max(1, h * (0.07 + p[3] * 0.04));
+  const core = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, coreRadius);
+  core.addColorStop(0, rgba(lighten(accent, 0.75), 0.85));
+  core.addColorStop(0.45, rgba(lighten(accent, 0.35), 0.38));
+  core.addColorStop(1, rgba(accent, 0));
+  ctx.fillStyle = core;
+  ctx.beginPath();
+  ctx.arc(sunX, sunY, coreRadius, 0, TAU);
+  ctx.fill();
+
+  for (let index = 0; index < 3; index += 1) {
+    const cx = w * (0.08 + p[4 + index] * 0.84);
+    const cy = h * (0.12 + p[8 + index] * 0.32);
+    const rx = Math.max(2, w * (0.2 + p[12 + index] * 0.2));
+    const ry = rx * (0.1 + p[15 + index] * 0.07);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, ry / rx);
+    const cloud = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+    cloud.addColorStop(0, rgba(lighten(accent, 0.2), 0.15));
+    cloud.addColorStop(0.55, rgba(mix(accent, mid, 0.5), 0.08));
+    cloud.addColorStop(1, rgba(mid, 0));
+    ctx.fillStyle = cloud;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+
+  const layers = 6;
+  const segments = 110;
+  const sunK = clamp01(sunX / w);
+  for (let layer = 0; layer < layers; layer += 1) {
+    const k = layer / (layers - 1);
+    const baseY = h * (0.42 + k * 0.34 + (p[20 + layer] - 0.5) * 0.05);
+    const amp = h * (0.09 + p[26 + layer] * 0.06) * (0.55 + k * 0.55);
+    const freq = 0.55 + p[30 + layer] * 0.55;
+    const phase = p[6 + layer] * TAU;
+    const phase2 = p[12 + layer] * TAU;
+    const drift = t * 0.012 * (layer % 2 === 0 ? 1 : -1);
+    const peaky = layer % 2 === 1;
+    const ridge: Ridge = (u) => {
+      const a = Math.sin(u * TAU * freq + phase + drift);
+      const b = Math.sin(u * TAU * freq * 2.07 - phase2 - drift * 0.6);
+      const c = Math.sin(u * TAU * freq * 0.48 + phase2 * 0.7);
+      const shape = peaky
+        ? 0.6 * (1 - 2 * Math.pow(Math.abs(a), 1.35)) + 0.22 * b + 0.35 * c
+        : 0.62 * a + 0.24 * b + 0.42 * c;
+      const valley = Math.sin(u * Math.PI);
+      return baseY - amp * (shape * 0.72 + 0.18 * valley);
+    };
+
+    const lit = mix(mix(accent, mid, 0.25 + k * 0.35), base, 0.08 + k * 0.2);
+    const body = mix(mix(mid, base, 0.35 + k * 0.35), base, k * 0.15);
+    const shade = mix(base, '#04050a', 0.35 + k * 0.3);
+    const fill = ctx.createLinearGradient(0, baseY - amp * 1.1, 0, waterY + h * 0.06);
+    fill.addColorStop(0, lighten(lit, 0.16 - k * 0.1));
+    fill.addColorStop(0.16, lit);
+    fill.addColorStop(0.52, body);
+    fill.addColorStop(1, shade);
+    fillRidge(ctx, w, h, ridge, segments, fill, waterY + h * 0.06);
+
+    const rim = ctx.createLinearGradient(0, 0, w, 0);
+    rim.addColorStop(0, rgba(lighten(accent, 0.4), 0.05 + (1 - k) * 0.1));
+    rim.addColorStop(Math.max(0.02, sunK - 0.22), rgba(lighten(accent, 0.45), 0.14 + (1 - k) * 0.12));
+    rim.addColorStop(sunK, rgba(lighten(accent, 0.65), 0.62 - k * 0.32));
+    rim.addColorStop(Math.min(0.98, sunK + 0.22), rgba(lighten(accent, 0.45), 0.12 + (1 - k) * 0.1));
+    rim.addColorStop(1, rgba(lighten(accent, 0.4), 0.04));
+    strokeRidge(ctx, w, ridge, segments, rim, h * (0.0034 - k * 0.0012));
+
+    if (layer < layers - 1) {
+      const mistTop = baseY - amp * 0.5;
+      const mist = ctx.createLinearGradient(0, mistTop, 0, mistTop + amp * 2.1);
+      mist.addColorStop(0, rgba(accent, 0));
+      mist.addColorStop(0.5, rgba(accent, 0.09 + (1 - k) * 0.08));
+      mist.addColorStop(1, rgba(accent, 0));
+      ctx.fillStyle = mist;
+      ctx.fillRect(0, mistTop, w, amp * 2.1);
+    }
+  }
+
+  // Calm water with a soft path of light.
+  const water = ctx.createLinearGradient(0, waterY, 0, h);
+  water.addColorStop(0, mix(accent, mid, 0.45));
+  water.addColorStop(0.12, mix(mid, accent, 0.2));
+  water.addColorStop(0.48, mix(mid, base, 0.45));
+  water.addColorStop(1, mix(base, '#03040a', 0.42));
+  ctx.fillStyle = water;
+  ctx.fillRect(0, waterY, w, h - waterY);
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  for (let row = 0; row < 18; row += 1) {
+    const k = row / 17;
+    const y = waterY + h * 0.008 + Math.pow(k, 1.45) * (h - waterY - h * 0.025);
+    const halfW = w * (0.03 + k * 0.13) * (0.72 + 0.28 * Math.sin(k * 19 + p[36] * TAU + t * 0.25));
+    const wobble = Math.sin(k * 13 + p[37] * TAU + t * 0.18) * w * 0.016;
+    const alpha = (0.46 - k * 0.32) * (0.7 + 0.3 * Math.cos(k * 11 + t * 0.2));
+    if (alpha <= 0.01 || halfW <= 0.5) continue;
+    const streak = ctx.createLinearGradient(sunX + wobble - halfW, 0, sunX + wobble + halfW, 0);
+    streak.addColorStop(0, rgba(lighten(accent, 0.5), 0));
+    streak.addColorStop(0.5, rgba(lighten(accent, 0.62), alpha));
+    streak.addColorStop(1, rgba(lighten(accent, 0.5), 0));
+    ctx.fillStyle = streak;
+    ctx.fillRect(sunX + wobble - halfW, y, halfW * 2, Math.max(1, h * (0.0022 + k * 0.004)));
+  }
+
+  for (let row = 0; row < 5; row += 1) {
+    const k = (row + 1) / 5;
+    const yBase = waterY + Math.pow(k, 1.5) * (h - waterY);
+    const amp = h * (0.002 + 0.004 * k);
+    const phase = p[38 - row] * TAU + t * 0.14 * (row % 2 === 0 ? 1 : -1);
+    const ripple: Ridge = (u) =>
+      yBase +
+      Math.sin(u * TAU * (1.7 + k) + phase) * amp +
+      Math.sin(u * TAU * 4.1 - phase) * amp * 0.35;
+    strokeRidge(ctx, w, ripple, 80, rgba(lighten(accent, 0.35), 0.06 + k * 0.09), h * 0.0014);
+  }
+  ctx.restore();
+
+  const shoreline = ctx.createLinearGradient(0, waterY - h * 0.008, 0, waterY + h * 0.014);
+  shoreline.addColorStop(0, rgba(lighten(accent, 0.5), 0));
+  shoreline.addColorStop(0.5, rgba(lighten(accent, 0.55), 0.42));
+  shoreline.addColorStop(1, rgba(lighten(accent, 0.5), 0));
+  ctx.fillStyle = shoreline;
+  ctx.fillRect(0, waterY - h * 0.008, w, h * 0.022);
+
+  // Dark foreground headlands frame the view.
+  const headland = (side: 'left' | 'right', span: number, lift: number, wobbleSeed: number): void => {
+    const land: Ridge = (u) => {
+      const x = side === 'left' ? u : 1 - u;
+      if (x >= span) return h + 4;
+      const edge = Math.pow(1 - x / span, 1.55);
+      const bump = 0.82 + 0.18 * Math.sin((x / span) * Math.PI * 2.2 + wobbleSeed);
+      return h * 1.02 - h * lift * edge * bump;
+    };
+    const fill = ctx.createLinearGradient(0, h * (1.02 - lift), 0, h);
+    fill.addColorStop(0, mix(base, '#03040a', 0.52));
+    fill.addColorStop(1, mix(base, '#020308', 0.86));
+    fillRidge(ctx, w, h, land, 70, fill);
+    strokeRidge(ctx, w, land, 70, rgba(lighten(accent, 0.3), 0.2), h * 0.0018);
+  };
+  headland('left', 0.32, 0.16, p[31] * TAU);
+  headland('right', 0.24, 0.1, p[32] * TAU);
+}
+
+/** Broad sculpted folds with satin highlights and soft cast shadows. */
+function drawSilk(ctx: Ctx, scene: Scene, w: number, h: number, t: number): void {
+  const [base, mid, accent] = scene.colors;
+  const p = phases(scene.seed, 419, 44);
+  const deepTone = mix(base, '#03030a', 0.45);
+
+  const bg = ctx.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, mix(base, '#05050c', 0.35));
+  bg.addColorStop(0.5, base);
+  bg.addColorStop(1, mix(base, mid, 0.35));
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  const glowX = w * (0.24 + p[0] * 0.5);
+  const glowY = h * (0.24 + p[1] * 0.3);
+  const glowRadius = Math.max(w, h) * 0.62;
+  const glow = ctx.createRadialGradient(glowX, glowY, 0, glowX, glowY, glowRadius);
+  glow.addColorStop(0, rgba(accent, 0.28));
+  glow.addColorStop(0.5, rgba(mid, 0.14));
+  glow.addColorStop(1, rgba(mid, 0));
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, w, h);
+  ctx.restore();
+
+  const folds = 6;
+  const segments = 72;
+
+  const bandPath = (top: Ridge, bottom: Ridge): void => {
+    ctx.beginPath();
+    ctx.moveTo(0, top(0));
+    for (let step = 1; step <= segments; step += 1) {
+      const u = step / segments;
+      ctx.lineTo(u * w, top(u));
+    }
+    for (let step = segments; step >= 0; step -= 1) {
+      const u = step / segments;
+      ctx.lineTo(u * w, bottom(u));
+    }
+    ctx.closePath();
+  };
+
+  for (let layer = 0; layer < folds; layer += 1) {
+    const k = layer / (folds - 1);
+    const phase = p[2 + layer] * TAU;
+    const freq = 0.5 + p[8 + layer] * 0.55;
+    const swing = h * (0.11 + p[14 + layer] * 0.09);
+    const yBase = h * (0.08 + k * 0.86 + (p[20 + layer] - 0.5) * 0.06);
+    const tilt = (p[26 + layer] - 0.5) * h * 0.42;
+    const drift = t * 0.02 * (layer % 2 === 0 ? 1 : -1);
+    const center: Ridge = (u) =>
+      yBase +
+      Math.sin(u * TAU * freq + phase + drift) * swing +
+      Math.sin(u * TAU * freq * 0.5 + phase * 1.6 - drift * 0.5) * swing * 0.55 +
+      (u - 0.5) * tilt;
+    const thickness = h * (0.3 + p[30 + layer] * 0.2);
+    const top: Ridge = (u) =>
+      center(u) - thickness * (0.5 + 0.16 * Math.sin(u * TAU * freq * 1.7 + phase * 0.9));
+    const bottom: Ridge = (u) =>
+      center(u) + thickness * (0.5 + 0.14 * Math.cos(u * TAU * freq * 1.3 - phase * 0.7));
+
+    const toneRoll = p[36 + layer];
+    const satin = toneRoll < 0.34 ? accent : toneRoll < 0.68 ? mix(accent, mid, 0.45) : mix(mid, accent, 0.2);
+    const tone = mix(satin, base, 0.1 + (1 - k) * 0.3);
+    const crest = lighten(tone, 0.42);
+
+    bandPath(top, bottom);
+    const topCenter = top(0.5);
+    const bottomCenter = bottom(0.5);
+    const fill = ctx.createLinearGradient(0, topCenter, 0, Math.max(topCenter + 1, bottomCenter));
+    fill.addColorStop(0, mix(tone, deepTone, 0.55));
+    fill.addColorStop(0.1, mix(tone, crest, 0.55));
+    fill.addColorStop(0.24, crest);
+    fill.addColorStop(0.46, tone);
+    fill.addColorStop(0.74, mix(tone, base, 0.55));
+    fill.addColorStop(0.92, mix(tone, deepTone, 0.72));
+    fill.addColorStop(0.98, mix(tone, accent, 0.3));
+    fill.addColorStop(1, deepTone);
+    ctx.fillStyle = fill;
+    ctx.fill();
+
+    // A glossy sheen that follows the top of the fold.
+    const sheenTop: Ridge = (u) => top(u) + thickness * 0.07;
+    const sheenBottom: Ridge = (u) =>
+      top(u) + thickness * (0.26 + 0.08 * Math.sin(u * TAU * freq + phase));
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    bandPath(sheenTop, sheenBottom);
+    const sheen = ctx.createLinearGradient(0, 0, w, 0);
+    sheen.addColorStop(0, rgba(lighten(tone, 0.65), 0));
+    sheen.addColorStop(0.2, rgba(lighten(tone, 0.65), 0.22));
+    sheen.addColorStop(0.5, rgba(lighten(tone, 0.78), 0.52 - k * 0.16));
+    sheen.addColorStop(0.8, rgba(lighten(tone, 0.65), 0.2));
+    sheen.addColorStop(1, rgba(lighten(tone, 0.65), 0));
+    ctx.fillStyle = sheen;
+    ctx.fill();
+    ctx.restore();
+
+    // A soft shadow falls below the fold onto the layers behind it.
+    const shadowTop: Ridge = (u) => bottom(u) - h * 0.006;
+    const shadowBottom: Ridge = (u) => bottom(u) + h * (0.07 + 0.04 * k);
+    bandPath(shadowTop, shadowBottom);
+    const shadowBase = shadowBottom(0.5);
+    const shadow = ctx.createLinearGradient(0, shadowTop(0.5), 0, Math.max(shadowTop(0.5) + 1, shadowBase));
+    shadow.addColorStop(0, rgba('#000000', 0.32));
+    shadow.addColorStop(0.45, rgba('#000000', 0.12));
+    shadow.addColorStop(1, rgba('#000000', 0));
+    ctx.fillStyle = shadow;
+    ctx.fill();
+
+    const rim = ctx.createLinearGradient(0, 0, w, 0);
+    rim.addColorStop(0, rgba(lighten(accent, 0.5), 0));
+    rim.addColorStop(0.2, rgba(lighten(accent, 0.55), 0.28));
+    rim.addColorStop(0.5, rgba(lighten(accent, 0.7), 0.7 - k * 0.26));
+    rim.addColorStop(0.8, rgba(lighten(accent, 0.55), 0.24));
+    rim.addColorStop(1, rgba(lighten(accent, 0.5), 0));
+    strokeRidge(ctx, w, top, segments, rim, h * 0.0026);
+  }
+
+  // Two fine threads of light drift across the folds.
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  for (let index = 0; index < 2; index += 1) {
+    const phase = p[40 + index] * TAU;
+    const yBase = h * (0.34 + index * 0.28) + (p[42 + index] - 0.5) * h * 0.1;
+    const amp = h * (0.1 + p[43 - index] * 0.06);
+    const thread: Ridge = (u) =>
+      yBase +
+      Math.sin(u * TAU * (0.7 + index * 0.3) + phase + t * 0.03) * amp +
+      (u - 0.5) * (index === 0 ? -h * 0.24 : h * 0.2);
+    const line = ctx.createLinearGradient(0, 0, w, 0);
+    line.addColorStop(0, rgba(lighten(accent, 0.6), 0));
+    line.addColorStop(0.3, rgba(lighten(accent, 0.65), 0.28));
+    line.addColorStop(0.62, rgba(lighten(accent, 0.8), 0.5));
+    line.addColorStop(1, rgba(lighten(accent, 0.6), 0));
+    strokeRidge(ctx, w, thread, 90, line, h * (0.0014 + index * 0.0006));
+  }
+  ctx.restore();
+}
+
+/** Large soft colour fields crossed by two arcs of light: a calm mesh-gradient look. */
+function drawAura(ctx: Ctx, scene: Scene, w: number, h: number, t: number): void {
+  const [base, mid, accent] = scene.colors;
+  const p = phases(scene.seed, 587, 40);
+
+  const bg = ctx.createLinearGradient(0, 0, w * 0.6, h);
+  bg.addColorStop(0, mix(base, '#04040b', 0.32));
+  bg.addColorStop(0.48, base);
+  bg.addColorStop(1, mix(base, mid, 0.4));
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'screen';
+  const fields = 6;
+  for (let index = 0; index < fields; index += 1) {
+    const roll = index % 3;
+    const color = roll === 0 ? accent : roll === 1 ? mix(accent, mid, 0.5) : lighten(mid, 0.18);
+    const cx = w * (0.08 + p[index] * 0.84);
+    const cy = h * (0.1 + p[index + 8] * 0.8);
+    const rx = Math.max(2, w * (0.34 + p[index + 16] * 0.24) * (0.96 + 0.04 * Math.sin(t * 0.16 + index)));
+    const ry = rx * (0.62 + p[index + 24] * 0.32);
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, ry / rx);
+    const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+    glow.addColorStop(0, rgba(lighten(color, 0.28), 0.68));
+    glow.addColorStop(0.34, rgba(color, 0.44));
+    glow.addColorStop(0.68, rgba(mix(color, base, 0.35), 0.18));
+    glow.addColorStop(1, rgba(color, 0));
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const arcs = 2;
+  const segments = 80;
+  for (let arcIndex = 0; arcIndex < arcs; arcIndex += 1) {
+    const phase = p[31 + arcIndex] * TAU;
+    const yBase = h * (0.38 + arcIndex * 0.2);
+    const amp = h * (0.1 + p[33 + arcIndex] * 0.06);
+    const thickness = h * (0.17 - arcIndex * 0.06);
+    const tilt = (p[35 + arcIndex] - 0.5) * h * 0.3;
+    const dir = arcIndex === 0 ? 1 : -1;
+    const center: Ridge = (u) =>
+      yBase +
+      Math.sin(u * TAU * (0.62 + arcIndex * 0.2) + phase + t * 0.03 * dir) * amp +
+      (u - 0.5) * tilt;
+    const top: Ridge = (u) =>
+      center(u) - thickness * (0.4 + 0.16 * Math.sin(u * TAU * 1.4 + phase * 0.7));
+    const bottom: Ridge = (u) =>
+      center(u) + thickness * (0.4 + 0.14 * Math.sin(u * TAU * 1.1 - phase));
+    ctx.beginPath();
+    ctx.moveTo(0, top(0));
+    for (let step = 1; step <= segments; step += 1) {
+      const u = step / segments;
+      ctx.lineTo(u * w, top(u));
+    }
+    for (let step = segments; step >= 0; step -= 1) {
+      const u = step / segments;
+      ctx.lineTo(u * w, bottom(u));
+    }
+    ctx.closePath();
+    const light = lighten(accent, arcIndex === 0 ? 0.55 : 0.72);
+    const sheen = ctx.createLinearGradient(0, 0, w, 0);
+    sheen.addColorStop(0, rgba(light, 0));
+    sheen.addColorStop(0.22, rgba(light, 0.16));
+    sheen.addColorStop(0.5, rgba(light, arcIndex === 0 ? 0.4 : 0.32));
+    sheen.addColorStop(0.78, rgba(light, 0.16));
+    sheen.addColorStop(1, rgba(light, 0));
+    ctx.fillStyle = sheen;
+    ctx.fill();
+  }
+  ctx.restore();
+
+  const baseShade = ctx.createLinearGradient(0, h * 0.7, 0, h);
+  baseShade.addColorStop(0, rgba(base, 0));
+  baseShade.addColorStop(1, rgba(mix(base, '#020208', 0.5), 0.5));
+  ctx.fillStyle = baseShade;
+  ctx.fillRect(0, h * 0.7, w, h * 0.3);
+}
+
 /**
  * Paint the backdrop for the scene's style. The classic gradient needs no extra work,
  * so it is skipped here and left to the base gradient in the renderer.
@@ -1024,6 +1425,15 @@ export function drawStyleScene(
       break;
     case 'swirl':
       drawSwirl(ctx, scene, w, h, t);
+      break;
+    case 'hills':
+      drawHills(ctx, scene, w, h, t);
+      break;
+    case 'silk':
+      drawSilk(ctx, scene, w, h, t);
+      break;
+    case 'aura':
+      drawAura(ctx, scene, w, h, t);
       break;
     default:
       break;
