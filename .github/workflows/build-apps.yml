@@ -12,8 +12,46 @@ permissions:
   contents: write
 
 jobs:
+  prepare:
+    name: Pick release version
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Every push to main gets its own patch release (v1.0.1, v1.0.2, ...), so installed
+      # apps always find a newer release on GitHub and update themselves on the next start.
+      - name: Pick next version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          while gh release view "v$(node -p "require('./package.json').version")" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; do
+            npm version patch --no-git-tag-version >/dev/null
+          done
+          version=$(node -p "require('./package.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "Releasing Oninon $version"
+
+      - name: Upload version files
+        uses: actions/upload-artifact@v4
+        with:
+          name: version-files
+          path: |
+            package.json
+            package-lock.json
+          retention-days: 1
+
   build:
     name: Build (${{ matrix.name }})
+    needs: prepare
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -33,6 +71,11 @@ jobs:
             command: npm run dist:chromebook
     steps:
       - uses: actions/checkout@v4
+
+      - name: Apply release version
+        uses: actions/download-artifact@v4
+        with:
+          name: version-files
 
       - uses: actions/setup-node@v4
         with:
@@ -59,9 +102,15 @@ jobs:
 
   macos:
     name: Build (macos)
+    needs: prepare
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Apply release version
+        uses: actions/download-artifact@v4
+        with:
+          name: version-files
 
       - uses: actions/setup-node@v4
         with:
@@ -87,14 +136,10 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: build
+    needs: [prepare, build]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Read version
-        id: version
-        run: echo "tag=v$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
 
       - name: Download installers
         uses: actions/download-artifact@v4
@@ -105,8 +150,8 @@ jobs:
       - name: Create or update GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          name: oninon ${{ steps.version.outputs.tag }}
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: Oninon ${{ needs.prepare.outputs.tag }}
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
           fail_on_unmatched_files: true
@@ -114,14 +159,10 @@ jobs:
 
   release-macos:
     name: Publish macOS files
-    needs: macos
+    needs: [prepare, macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Read version
-        id: version
-        run: echo "tag=v$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
 
       - name: Download macOS installers
         uses: actions/download-artifact@v4
@@ -132,8 +173,8 @@ jobs:
       - name: Add macOS files to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          name: oninon ${{ steps.version.outputs.tag }}
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: Oninon ${{ needs.prepare.outputs.tag }}
           target_commitish: ${{ github.sha }}
           generate_release_notes: true
           fail_on_unmatched_files: true

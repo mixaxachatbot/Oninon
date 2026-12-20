@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
-import type { AppInfo, Asset, Scene, WallpaperState } from './types';
+import type { AppInfo, Asset, Scene, UpdateState, WallpaperState } from './types';
 import { PRESETS } from './data/presets';
 import { bridge, isDesktopApp } from './lib/bridge';
 import {
@@ -17,6 +17,7 @@ import { useLibrary } from './state/LibraryContext';
 import { useToast, type ToastKind } from './state/ToastContext';
 import { Sidebar, type Page } from './components/Sidebar';
 import { Logo } from './components/Logo';
+import { UpdateGate } from './components/UpdateGate';
 import { ExplorePage } from './pages/Explore';
 import { StudioPage } from './pages/Studio';
 import { LibraryPage } from './pages/Library';
@@ -66,6 +67,7 @@ export function App() {
   const [applyingKey, setApplyingKey] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [stoppingLive, setStoppingLive] = useState(false);
+  const [update, setUpdate] = useState<UpdateState | null>(null);
   const mainRef = useRef<HTMLElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
 
@@ -95,6 +97,59 @@ export function App() {
       active = false;
       unsubscribe();
     };
+  }, []);
+
+  // Desktop builds must pass the update check before anything else in the app is shown.
+  useEffect(() => {
+    if (!isDesktopApp) return;
+    let active = true;
+    const unsubscribe = bridge.onUpdateState((state) => {
+      if (active) setUpdate(state);
+    });
+    bridge
+      .getUpdateState()
+      .then((state) => {
+        if (active && state) setUpdate(state);
+      })
+      .catch(() => {
+        if (active) {
+          setUpdate({
+            status: 'error',
+            currentVersion: '',
+            latestVersion: null,
+            progress: 0,
+            message: "Can't read the update state. Restart Oninon and try again.",
+          });
+        }
+      });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const retryUpdate = useCallback(() => {
+    setUpdate((current) => ({
+      status: 'checking',
+      currentVersion: current?.currentVersion ?? '',
+      latestVersion: null,
+      progress: 0,
+      message: '',
+    }));
+    void bridge
+      .retryUpdate()
+      .then((state) => {
+        if (state) setUpdate(state);
+      })
+      .catch(() => {
+        setUpdate({
+          status: 'error',
+          currentVersion: '',
+          latestVersion: null,
+          progress: 0,
+          message: "Can't reach the update server. Check your internet connection, then press Retry.",
+        });
+      });
   }, []);
 
   useEffect(() => {
@@ -391,6 +446,23 @@ export function App() {
       setStoppingLive(false);
     }
   }, [pushToast]);
+
+  if (isDesktopApp && (!update || update.status !== 'current')) {
+    return (
+      <UpdateGate
+        state={
+          update ?? {
+            status: 'checking',
+            currentVersion: info?.version ?? '',
+            latestVersion: null,
+            progress: 0,
+            message: '',
+          }
+        }
+        onRetry={retryUpdate}
+      />
+    );
+  }
 
   if (!ready) {
     return (

@@ -8,6 +8,7 @@ const { pathToFileURL } = require('url');
 const { applyStillWallpaper, detectChromeOS, firstLine } = require('./native/still.cjs');
 const { createLiveController } = require('./live.cjs');
 const { announceFirstLaunch } = require('./firstLaunch.cjs');
+const { createUpdateController, isLoginLaunch, registerAutoStart } = require('./updater.cjs');
 
 const APP_ID = 'com.oninon.app';
 const PNG_PREFIX = 'data:image/png;base64,';
@@ -26,6 +27,24 @@ function bootstrap() {
   let live = null;
   let isQuitting = false;
   let wallpaperState = { live: false, mode: 'still', name: '' };
+  let updates = null;
+
+  function updatesBlockUse() {
+    return Boolean(app.isPackaged && updates && updates.getState().status !== 'current');
+  }
+
+  function runUpdateFlow() {
+    if (!updates) return Promise.resolve(null);
+    return updates.run().then((state) => {
+      if (state && state.status === 'installing') {
+        setTimeout(() => {
+          isQuitting = true;
+          app.exit(0);
+        }, 600);
+      }
+      return state;
+    });
+  }
 
   const devUrl = process.env.VITE_DEV_SERVER_URL || '';
   const allowedDevOrigin = devUrl ? new URL(devUrl).origin : null;
@@ -318,6 +337,16 @@ function bootstrap() {
       isDesktop: true,
     }));
 
+    ipcMain.handle('updates:get-state', (event) => {
+      if (!isMainSender(event)) return null;
+      return updates ? updates.getState() : null;
+    });
+
+    ipcMain.handle('updates:retry', (event) => {
+      if (!isMainSender(event)) return { ok: false, message: 'This request is not allowed.' };
+      return runUpdateFlow();
+    });
+
     ipcMain.handle('wallpaper:get-state', () => wallpaperState);
 
     ipcMain.handle('live:get-payload', () => {
@@ -330,6 +359,9 @@ function bootstrap() {
     ipcMain.handle('wallpaper:apply', async (event, payload) => {
       if (!isMainSender(event)) {
         return { ok: false, message: 'This wallpaper request is not allowed.' };
+      }
+      if (updatesBlockUse()) {
+        return { ok: false, message: 'Oninon is updating. Wait for the update to finish.' };
       }
       try {
         if (!payload || typeof payload !== 'object') {
@@ -496,6 +528,9 @@ function bootstrap() {
       if (!isMainSender(event)) {
         return { ok: false, message: 'This request is not allowed.' };
       }
+      if (updatesBlockUse()) {
+        return { ok: false, message: 'Oninon is updating. Wait for the update to finish.' };
+      }
       try {
         const buffer = decodePngDataUrl(payload && payload.pngDataUrl);
         const suggestedName = exportFileName(payload && payload.suggestedName);
@@ -574,6 +609,24 @@ function bootstrap() {
         // Permission hardening is best effort.
       }
 
+      const backgroundUpdate = isLoginLaunch(app, process.argv);
+      updates = createUpdateController({
+        enabled: app.isPackaged,
+        currentVersion: app.getVersion(),
+        platform: process.platform,
+        arch: process.arch,
+        chromeOS: runningOnChromeOS(),
+        userDataPath: app.getPath('userData'),
+        executablePath: process.execPath,
+        appImagePath: process.env.APPIMAGE || '',
+        getRelaunch: () => Boolean(mainWindow && !mainWindow.isDestroyed()),
+        onStateChange: (state) => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('updates:state-changed', state);
+          }
+        },
+      });
+
       live = createLiveController({
         BrowserWindow,
         screen,
@@ -589,7 +642,27 @@ function bootstrap() {
       });
 
       registerIpc();
+
+      if (backgroundUpdate && app.isPackaged) {
+        // Hidden login start: update in the background, then exit without a window.
+        // If the user opens Oninon now, the second-instance event creates the window.
+        void updates.run().finally(() => {
+          isQuitting = true;
+          app.exit(0);
+        });
+        return;
+      }
+
       createMainWindow();
+      if (app.isPackaged) {
+        registerAutoStart({
+          app,
+          platform: process.platform,
+          execPath: process.execPath,
+          appImagePath: process.env.APPIMAGE || '',
+        });
+        void runUpdateFlow();
+      }
     })
     .catch((error) => {
       console.error('Oninon failed to start', error);

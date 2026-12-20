@@ -162,6 +162,16 @@ export interface ApplyWallpaperPayload {
   name: string;
 }
 
+export type UpdateStatus = 'checking' | 'current' | 'available' | 'downloading' | 'installing' | 'error';
+
+export interface UpdateState {
+  status: UpdateStatus;
+  currentVersion: string;
+  latestVersion: string | null;
+  progress: number;
+  message: string;
+}
+
 export interface DesktopBridge {
   getAppInfo: () => Promise<AppInfo>;
   applyWallpaper: (payload: ApplyWallpaperPayload) => Promise<ApplyResult>;
@@ -170,4 +180,7 @@ export interface DesktopBridge {
   exportImage: (payload: { pngDataUrl: string; suggestedName: string }) => Promise<ExportResult>;
   getLivePayload: () => Promise<LivePayload | null>;
   onStateChange: (callback: (state: WallpaperState) => void) => () => void;
+  getUpdateState: () => Promise<UpdateState>;
+  retryUpdate: () => Promise<UpdateState | null>;
+  onUpdateState: (callback: (state: UpdateState) => void) => () => void;
 }

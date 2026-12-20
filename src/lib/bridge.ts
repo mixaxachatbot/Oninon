@@ -5,6 +5,7 @@ import type {
   DesktopBridge,
   ExportResult,
   LivePayload,
+  UpdateState,
   WallpaperState,
 } from '../types';
 
@@ -35,6 +36,14 @@ function downloadDataUrl(dataUrl: string, fileName: string): void {
 function createWebBridge(): DesktopBridge {
   let state: WallpaperState = { live: false, mode: 'still', name: '' };
   const platform = detectBrowserPlatform();
+  // The browser build has no installer; the service worker serves the newest files on reload.
+  const currentUpdate: UpdateState = {
+    status: 'current',
+    currentVersion: 'web',
+    latestVersion: null,
+    progress: 1,
+    message: '',
+  };
 
   const applyWallpaper = async (payload: ApplyWallpaperPayload): Promise<ApplyResult> => {
     const fileName = `${payload.name.trim().replace(/[^\w\- ]+/g, '').replace(/\s+/g, '-') || 'wallpaper'}.png`;
@@ -85,6 +94,9 @@ function createWebBridge(): DesktopBridge {
     },
     getLivePayload: async (): Promise<LivePayload | null> => null,
     onStateChange: () => () => undefined,
+    getUpdateState: async (): Promise<UpdateState> => currentUpdate,
+    retryUpdate: async (): Promise<UpdateState> => currentUpdate,
+    onUpdateState: () => () => undefined,
   };
 }
 

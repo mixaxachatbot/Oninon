@@ -21,6 +21,23 @@ You can also open the repository's **Actions** tab, run **Build desktop apps** y
 
 The first time Oninon starts, it prints a short hello message in the terminal where it was launched and saves a marker file so the message is not repeated.
 
+## Automatic updates
+
+Oninon updates itself. You do not need to open the releases page again after the first install.
+
+- **At login:** Oninon adds a hidden start-up entry. When the computer turns on or you log in, a hidden Oninon process checks GitHub for a newer release, downloads it and installs it in the background. No window opens and no question is asked.
+- **At every normal start:** the app also checks for a newer release before it opens. If the app is not on the newest version, Oninon shows a single update screen with the version number and a progress bar. There is no Skip button. The app opens by itself after the new version is installed and the app restarts.
+- **No internet:** the update screen shows a Retry button. Oninon stays locked until the check and the update succeed.
+- **Per platform:**
+  - **Windows:** downloads the `.exe` installer and runs it silently (`/S`), then opens the new version.
+  - **macOS:** downloads the `.zip`, replaces the app in its folder, clears the quarantine flag and opens it.
+  - **Linux:** replaces the running AppImage, or unpacks the `.deb` into your user data folder and runs it from there. No administrator password is needed.
+  - **Chromebook (Linux app):** unpacks the `.deb` for your processor into your user data folder and runs it from there.
+  - **Browser version:** has no installer. The service worker loads the newest files from the network when the page starts, so a normal reload gives the newest version.
+- **New versions:** every push to `main` gets its own patch release (`v1.0.1`, `v1.0.2`, and so on), so there is always a newer release for installed apps to find.
+
+> **One-time note:** releases before `v1.0.1` do not contain the updater. If you installed `v1.0.0` or older, install `v1.0.1` (or newer) once by hand from the [latest release](https://github.com/mixaxachatbot/backround-maker/releases). After that, every new release installs itself.
+
 ## Features
 
 - **41 built-in scenes** — 26 animated and 15 still. Ten backdrop styles drawn in code: Dunes, Peaks and lake, Silk ribbons, Colour bloom, Ocean horizon, Aurora sky, Eclipse disc, Contour map, Glass spheres, Swirl fan, plus the classic Gradient scenes (Paper Moon and the original set). Filter by category, by Animated / Still, or search by name.
@@ -119,7 +136,7 @@ npm run dist:chromebook   # Chromebook: .deb (the architecture of the current ma
 npm run dist         # whatever the current OS supports
 ```
 
-Artifacts are written to `release/`. The **Build desktop apps** GitHub Actions workflow runs these commands on GitHub's Windows, macOS, Linux and ARM64 Linux runners. After the builds pass, the workflow creates or updates the GitHub Release for the version in `package.json` (tag `v<version>`) and attaches all installers to it. App icons are generated from the SVG mark by `npm run icons` into `build/icon.png`, `icon.ico`, `icon.icns` and `icon.svg`.
+Artifacts are written to `release/`. The **Build desktop apps** GitHub Actions workflow runs these commands on GitHub's Windows, macOS, Linux and ARM64 Linux runners. A `prepare` job first picks the next free patch version above `package.json` (it keeps bumping while a release with that tag already exists) and passes those version files to every build job, so each push to `main` publishes a new tag (`v<version>`) with all installers attached. The bumped version is not pushed back to `main`. App icons are generated from the SVG mark by `npm run icons` into `build/icon.png`, `icon.ico`, `icon.icns` and `icon.svg`.
 
 ## Platform notes and permissions
 
@@ -137,6 +154,7 @@ electron/
   main.cjs              Electron main process, IPC, file writes, lifecycle
   preload.cjs           Safe window.oninon bridge
   firstLaunch.cjs       One-time hello message on first launch
+  updater.cjs           Forced background auto-update (check, download, silent install, login start)
   live.cjs              Live desktop window controller (macOS/Linux/Windows)
   native/
     still.cjs           Still wallpaper adapters + script builders

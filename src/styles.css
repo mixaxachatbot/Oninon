@@ -2814,6 +2814,97 @@ body.live-mode {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* Forced update screen                                               */
+/* ------------------------------------------------------------------ */
+
+.update-gate {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 20px;
+  background: var(--bg);
+}
+
+.update-card {
+  width: min(540px, 100%);
+  padding: 38px 36px 34px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
+}
+
+.update-card .eyebrow {
+  display: block;
+  margin: 20px 0 10px;
+}
+
+.update-card h1 {
+  margin: 0 0 10px;
+  font-size: clamp(32px, 4vw, 44px);
+  line-height: 1.05;
+}
+
+.update-versions {
+  min-height: 18px;
+  margin: 0 0 22px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.update-progress {
+  width: 100%;
+  height: 4px;
+  margin-bottom: 18px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.update-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #fff;
+  transition: width 0.3s ease;
+}
+
+.update-progress.is-busy span {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.55), #fff, rgba(255, 255, 255, 0.55));
+}
+
+.update-message {
+  margin: 0 0 20px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.update-note {
+  margin: 14px 0 0;
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.update-busy {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--faint);
+  font-size: 12px;
+}
+
+@media (max-width: 560px) {
+  .update-card {
+    padding: 28px 22px 26px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

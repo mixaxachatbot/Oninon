@@ -1,0 +1,496 @@
+'use strict';
+
+/**
+ * Forced auto-update for the packaged desktop app.
+ *
+ * On every normal start the app asks GitHub for the latest release. If that release is
+ * newer, Oninon downloads it, installs it without any prompt and restarts. The renderer
+ * stays on a blocking update screen until the app is current again. A hidden login start
+ * (`--background-update`) does the same work before the user opens the app.
+ */
+
+const fs = require('fs');
+const fsp = fs.promises;
+const os = require('os');
+const path = require('path');
+const { spawn, execFile } = require('child_process');
+const { Readable, Transform } = require('stream');
+const { pipeline } = require('stream/promises');
+
+const REPO = 'mixaxachatbot/backround-maker';
+const RELEASES_API = `https://api.github.com/repos/${REPO}/releases/latest`;
+const DOWNLOAD_BASE = `https://github.com/${REPO}/releases/download`;
+const NOT_FOUND_MESSAGE = "Can't reach the update server. Check your internet connection, then press Retry.";
+
+/** Parse "v1.2.3" or "1.2" into [major, minor, patch]. Invalid values return null. */
+function parseVersion(value) {
+  const match = String(value || '')
+    .trim()
+    .replace(/^v/i, '')
+    .match(/^(\d+)(?:\.(\d+))?(?:\.(\d+))?/);
+  if (!match) return null;
+  return [Number(match[1] || 0), Number(match[2] || 0), Number(match[3] || 0)];
+}
+
+/** Compare two versions. Returns 1 when a is newer, -1 when b is newer, 0 when equal. */
+function compareVersions(a, b) {
+  const left = parseVersion(a);
+  const right = parseVersion(b);
+  if (!left || !right) return 0;
+  for (let index = 0; index < 3; index += 1) {
+    if (left[index] !== right[index]) return left[index] > right[index] ? 1 : -1;
+  }
+  return 0;
+}
+
+/** Pick the update file for this computer from a GitHub release asset list. */
+function selectAsset(assets, options = {}) {
+  const list = Array.isArray(assets) ? assets.filter((asset) => asset && typeof asset.name === 'string') : [];
+  const { platform, arch, chromeOS = false } = options;
+  const arm = arch === 'arm64' || arch === 'aarch64';
+  const find = (pattern) => list.find((asset) => pattern.test(asset.name)) || null;
+
+  if (platform === 'win32') {
+    return find(arm ? /-win-arm64\.exe$/i : /-win-x64\.exe$/i);
+  }
+  if (platform === 'darwin') {
+    return find(arm ? /-mac-arm64\.zip$/i : /-mac-x64\.zip$/i);
+  }
+  if (platform === 'linux') {
+    const debArch = arm ? 'arm64' : 'amd64';
+    const chromebookDeb = new RegExp(`-chromebook-${debArch}\\.deb$`, 'i');
+    const linuxDeb = new RegExp(`-linux-${debArch}\\.deb$`, 'i');
+    if (chromeOS) {
+      const deb = find(chromebookDeb) || find(linuxDeb);
+      if (deb) return deb;
+    }
+    const appImage = find(arm ? /-linux-arm64\.AppImage$/i : /-linux-x86_64\.AppImage$/i);
+    if (appImage) return appImage;
+    return find(chromebookDeb) || find(linuxDeb);
+  }
+  return null;
+}
+
+/** What kind of installer a release file is. */
+function assetKind(name) {
+  const value = String(name || '').toLowerCase();
+  if (value.endsWith('.exe')) return 'nsis';
+  if (value.endsWith('.zip')) return 'mac-zip';
+  if (value.endsWith('.appimage')) return 'appimage';
+  if (value.endsWith('.deb')) return 'deb';
+  return null;
+}
+
+function friendlyError(error) {
+  const text = error && error.message ? String(error.message) : String(error || '');
+  if (/timeout|timed out|abort/i.test(text)) return 'The update took too long. Check your internet connection, then press Retry.';
+  if (/fetch failed|network|ENOTFOUND|ECONN|EAI_AGAIN|socket/i.test(text)) return NOT_FOUND_MESSAGE;
+  if (text && text.length <= 180) return text;
+  return NOT_FOUND_MESSAGE;
+}
+
+async function runCommand(command, args) {
+  await new Promise((resolve, reject) => {
+    execFile(command, args, { maxBuffer: 1024 * 1024 }, (error, _stdout, stderr) => {
+      if (error) {
+        reject(new Error(`${command} failed${stderr ? `: ${String(stderr).trim().slice(0, 180)}` : ''}`));
+        return;
+      }
+      resolve();
+    });
+  });
+}
+
+async function fetchLatestRelease(fetchImpl) {
+  const doFetch = typeof fetchImpl === 'function' ? fetchImpl : globalThis.fetch;
+  if (typeof doFetch !== 'function') throw new Error('Updates are not available on this system.');
+  const response = await doFetch(RELEASES_API, {
+    headers: {
+      Accept: 'application/vnd.github+json',
+      'User-Agent': 'Oninon-Updater',
+    },
+    redirect: 'follow',
+  });
+  if (!response || !response.ok) {
+    throw new Error(`The update server answered ${response ? response.status : 'with no answer'}.`);
+  }
+  const data = await response.json();
+  if (!data || typeof data.tag_name !== 'string') {
+    throw new Error('The update server sent an unexpected answer.');
+  }
+  return data;
+}
+
+async function downloadFile(url, targetPath, options = {}) {
+  const { onProgress, fetchImpl } = options;
+  const doFetch = typeof fetchImpl === 'function' ? fetchImpl : globalThis.fetch;
+  const response = await doFetch(url, {
+    headers: { 'User-Agent': 'Oninon-Updater' },
+    redirect: 'follow',
+  });
+  if (!response || !response.ok || !response.body) {
+    throw new Error(`The update download failed (${response ? response.status : 'no answer'}).`);
+  }
+  await fsp.mkdir(path.dirname(targetPath), { recursive: true });
+  const headerLength = Number(response.headers && response.headers.get ? response.headers.get('content-length') : 0) || 0;
+  const tempPath = `${targetPath}.part`;
+  let received = 0;
+  let lastReport = 0;
+  const progress = new Transform({
+    transform(chunk, _encoding, callback) {
+      received += chunk.length;
+      const now = Date.now();
+      if (typeof onProgress === 'function' && (now - lastReport >= 200 || (headerLength > 0 && received >= headerLength))) {
+        lastReport = now;
+        onProgress(received, headerLength);
+      }
+      callback(null, chunk);
+    },
+  });
+  try {
+    const stream = Readable.fromWeb(response.body);
+    await pipeline(stream, progress, fs.createWriteStream(tempPath));
+    await fsp.rename(tempPath, targetPath);
+    if (typeof onProgress === 'function') onProgress(received, headerLength || received);
+    return targetPath;
+  } catch (error) {
+    await fsp.unlink(tempPath).catch(() => undefined);
+    throw error;
+  }
+}
+
+async function findPackageExecutable(root) {
+  const candidates = [];
+  async function walk(directory, depth) {
+    if (depth > 5) return;
+    let entries = [];
+    try {
+      entries = await fsp.readdir(directory, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(directory, entry.name);
+      if (entry.isDirectory()) await walk(full, depth + 1);
+      else if (entry.isFile() && (entry.name === 'oninon' || entry.name === 'Oninon')) candidates.push(full);
+    }
+  }
+  await walk(root, 0);
+  candidates.sort(
+    (a, b) => Number(b.includes(`${path.sep}opt${path.sep}`)) - Number(a.includes(`${path.sep}opt${path.sep}`)),
+  );
+  for (const candidate of candidates) {
+    try {
+      const stats = await fsp.stat(candidate);
+      if ((stats.mode & 0o111) !== 0) return candidate;
+    } catch {
+      // Try the next candidate.
+    }
+  }
+  return candidates[0] || null;
+}
+
+/**
+ * Install a downloaded update for the current platform, without any user prompt.
+ * The heavy work runs from a detached helper so it can finish after this process exits.
+ */
+async function installUpdate(options) {
+  const {
+    kind,
+    filePath,
+    relaunch,
+    executablePath,
+    appImagePath = '',
+    spawnImpl = spawn,
+    pid = process.pid,
+  } = options;
+
+  if (kind === 'nsis') {
+    const exe = executablePath ? ` & start "" "${executablePath}"` : '';
+    const command = `ping -n 2 127.0.0.1 >nul & "${filePath}" /S${relaunch ? exe : ''}`;
+    const child = spawnImpl('cmd.exe', ['/d', '/s', '/c', command], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    if (child && typeof child.unref === 'function') child.unref();
+    return { ok: true };
+  }
+
+  if (kind === 'mac-zip') {
+    const extractDir = `${filePath}.extracted`;
+    await fsp.rm(extractDir, { recursive: true, force: true });
+    await fsp.mkdir(extractDir, { recursive: true });
+    await runCommand('ditto', ['-x', '-k', filePath, extractDir]);
+    const entries = await fsp.readdir(extractDir);
+    const appEntry = entries.find((entry) => entry.endsWith('.app'));
+    if (!appEntry) throw new Error('The update file did not contain the Oninon app.');
+    const newApp = path.join(extractDir, appEntry);
+    const targetApp = path.resolve(path.dirname(executablePath), '..', '..');
+    const script = [
+      `while kill -0 ${pid} 2>/dev/null; do sleep 0.2; done`,
+      `rm -rf "${targetApp}"`,
+      `cp -R "${newApp}" "${targetApp}"`,
+      `xattr -dr com.apple.quarantine "${targetApp}" 2>/dev/null || true`,
+      relaunch ? `open "${targetApp}"` : 'true',
+    ].join('\n');
+    const child = spawnImpl('/bin/sh', ['-c', script], { detached: true, stdio: 'ignore' });
+    if (child && typeof child.unref === 'function') child.unref();
+    return { ok: true };
+  }
+
+  if (kind === 'appimage') {
+    let launchTarget = filePath;
+    let replaced = false;
+    if (appImagePath) {
+      try {
+        const nextPath = `${appImagePath}.update`;
+        await fsp.copyFile(filePath, nextPath);
+        await fsp.chmod(nextPath, 0o755);
+        await fsp.rename(nextPath, appImagePath);
+        launchTarget = appImagePath;
+        replaced = true;
+      } catch {
+        // The installed file could not be replaced; run the downloaded copy instead.
+      }
+    }
+    if (relaunch) {
+      const args = replaced ? [] : ['--appimage-extract-and-run'];
+      if (!replaced) await fsp.chmod(filePath, 0o755).catch(() => undefined);
+      const child = spawnImpl(launchTarget, args, { detached: true, stdio: 'ignore', env: { ...process.env } });
+      if (child && typeof child.unref === 'function') child.unref();
+    }
+    return { ok: true };
+  }
+
+  if (kind === 'deb') {
+    const extractDir = `${filePath}.extracted`;
+    await fsp.rm(extractDir, { recursive: true, force: true });
+    await fsp.mkdir(extractDir, { recursive: true });
+    await runCommand('dpkg-deb', ['-x', filePath, extractDir]);
+    const executable = await findPackageExecutable(extractDir);
+    if (!executable) throw new Error('The update package did not contain the Oninon app.');
+    await fsp.chmod(executable, 0o755).catch(() => undefined);
+    if (relaunch) {
+      const child = spawnImpl(executable, [], { detached: true, stdio: 'ignore', env: { ...process.env } });
+      if (child && typeof child.unref === 'function') child.unref();
+    }
+    return { ok: true };
+  }
+
+  throw new Error('This update file cannot be installed on this computer.');
+}
+
+function createUpdateController(options) {
+  const {
+    currentVersion = '0.0.0',
+    platform = process.platform,
+    arch = process.arch,
+    chromeOS = false,
+    userDataPath,
+    executablePath = process.execPath,
+    appImagePath = '',
+    getRelaunch = () => true,
+    fetchImpl,
+    spawnImpl,
+    installImpl,
+    onStateChange,
+    enabled = true,
+  } = options;
+
+  let state = {
+    status: enabled ? 'checking' : 'current',
+    currentVersion,
+    latestVersion: null,
+    progress: enabled ? 0 : 1,
+    message: '',
+  };
+  let task = null;
+
+  function setState(patch) {
+    state = { ...state, ...patch };
+    if (typeof onStateChange === 'function') {
+      try {
+        onStateChange(state);
+      } catch (error) {
+        console.error('Update state listener failed', error);
+      }
+    }
+    return state;
+  }
+
+  function getState() {
+    return state;
+  }
+
+  async function runInternal() {
+    if (!enabled) return getState();
+    setState({ status: 'checking', progress: 0, message: 'Looking for a newer version of Oninon…' });
+
+    let release;
+    try {
+      release = await fetchLatestRelease(fetchImpl);
+    } catch (error) {
+      return setState({ status: 'error', progress: 0, message: friendlyError(error) });
+    }
+
+    const latestVersion = String(release.tag_name || '').trim().replace(/^v/i, '');
+    if (!parseVersion(latestVersion)) {
+      return setState({ status: 'error', progress: 0, message: 'The update server sent a version Oninon cannot read. Press Retry.' });
+    }
+    if (compareVersions(latestVersion, currentVersion) <= 0) {
+      return setState({
+        status: 'current',
+        latestVersion,
+        progress: 1,
+        message: `Oninon ${currentVersion} is up to date.`,
+      });
+    }
+
+    const asset = selectAsset(release.assets, { platform, arch, chromeOS });
+    if (!asset) {
+      return setState({
+        status: 'error',
+        latestVersion,
+        progress: 0,
+        message: `Oninon ${latestVersion} is out, but there is no update file for this computer yet. Try again in a few minutes.`,
+      });
+    }
+
+    const kind = assetKind(asset.name);
+    const downloadUrl = asset.browser_download_url || `${DOWNLOAD_BASE}/v${latestVersion}/${asset.name}`;
+    const updatesDirectory = path.join(userDataPath || os.tmpdir(), 'updates');
+    const filePath = path.join(updatesDirectory, asset.name);
+
+    setState({
+      status: 'available',
+      latestVersion,
+      progress: 0.02,
+      message: `Oninon ${latestVersion} is ready. The update starts on its own.`,
+    });
+
+    try {
+      let cached = false;
+      try {
+        const stats = await fsp.stat(filePath);
+        cached = stats.size > 0 && (!asset.size || stats.size === asset.size);
+      } catch {
+        cached = false;
+      }
+
+      if (!cached) {
+        setState({ status: 'downloading', progress: 0.02, message: `Downloading Oninon ${latestVersion}…` });
+        await downloadFile(downloadUrl, filePath, {
+          fetchImpl,
+          onProgress: (received, total) => {
+            const expected = total || asset.size || 0;
+            const fraction = expected > 0 ? received / expected : 0.5;
+            setState({
+              status: 'downloading',
+              progress: Math.max(0.02, Math.min(0.92, fraction)),
+              message: `Downloading Oninon ${latestVersion}… ${Math.round(fraction * 100)}%`,
+            });
+          },
+        });
+      }
+
+      setState({ status: 'installing', progress: 0.95, message: `Installing Oninon ${latestVersion}…` });
+      const installer = typeof installImpl === 'function' ? installImpl : installUpdate;
+      await installer({
+        kind,
+        filePath,
+        version: latestVersion,
+        relaunch: Boolean(getRelaunch()),
+        platform,
+        arch,
+        executablePath,
+        appImagePath,
+        spawnImpl,
+      });
+      return setState({
+        status: 'installing',
+        progress: 1,
+        message: `Oninon ${latestVersion} is installed. It opens again in a moment.`,
+      });
+    } catch (error) {
+      return setState({ status: 'error', progress: 0, message: friendlyError(error) });
+    }
+  }
+
+  /** Check, download and install. Starts once at a time. */
+  function run() {
+    if (task) return task;
+    task = runInternal().finally(() => {
+      task = null;
+    });
+    return task;
+  }
+
+  return { getState, run, enabled };
+}
+
+/** Start Oninon hidden when the user logs in, so updates land before the app is opened. */
+function registerAutoStart({ app, platform = process.platform, execPath, appImagePath = '', configHome }) {
+  try {
+    if (platform === 'linux') {
+      const base = configHome || process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+      const directory = path.join(base, 'autostart');
+      fs.mkdirSync(directory, { recursive: true });
+      const command = appImagePath || execPath;
+      const quoted = `"${String(command).replace(/(["\\$`])/g, '\\$1')}" --background-update`;
+      const lines = [
+        '[Desktop Entry]',
+        'Type=Application',
+        'Name=Oninon Update',
+        'Comment=Updates Oninon in the background when you log in',
+        `Exec=${quoted}`,
+        'Terminal=false',
+        'NoDisplay=true',
+        'X-GNOME-Autostart-enabled=true',
+        '',
+      ];
+      fs.writeFileSync(path.join(directory, 'oninon-update.desktop'), lines.join('\n'), 'utf8');
+      return true;
+    }
+    if (!app || typeof app.setLoginItemSettings !== 'function') return false;
+    if (platform === 'win32') {
+      app.setLoginItemSettings({ openAtLogin: true, path: execPath, args: ['--background-update'] });
+      return true;
+    }
+    if (platform === 'darwin') {
+      app.setLoginItemSettings({ openAtLogin: true });
+      return true;
+    }
+  } catch (error) {
+    console.error('Could not register Oninon auto-start', error);
+  }
+  return false;
+}
+
+/** True when this launch is the hidden login update run. */
+function isLoginLaunch(app, argv = process.argv) {
+  if (Array.isArray(argv) && argv.includes('--background-update')) return true;
+  try {
+    if (app && typeof app.getLoginItemSettings === 'function') {
+      const settings = app.getLoginItemSettings({ args: ['--background-update'] });
+      return Boolean(settings && (settings.wasOpenedAtLogin || settings.wasOpenedAsHidden));
+    }
+  } catch {
+    // Not a login launch.
+  }
+  return false;
+}
+
+module.exports = {
+  assetKind,
+  compareVersions,
+  createUpdateController,
+  downloadFile,
+  fetchLatestRelease,
+  friendlyError,
+  installUpdate,
+  isLoginLaunch,
+  parseVersion,
+  registerAutoStart,
+  selectAsset,
+};

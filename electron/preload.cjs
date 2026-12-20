@@ -13,6 +13,26 @@ contextBridge.exposeInMainWorld('oninon', {
   getState: () => ipcRenderer.invoke('wallpaper:get-state'),
   exportImage: (payload) => ipcRenderer.invoke('export:image', payload),
   getLivePayload: () => ipcRenderer.invoke('live:get-payload'),
+  getUpdateState: () => ipcRenderer.invoke('updates:get-state'),
+  retryUpdate: () => ipcRenderer.invoke('updates:retry'),
+  onUpdateState: (callback) => {
+    if (typeof callback !== 'function') return () => undefined;
+    const listener = (_event, state) => {
+      try {
+        callback(state);
+      } catch (error) {
+        console.error('Update state listener failed', error);
+      }
+    };
+    ipcRenderer.on('updates:state-changed', listener);
+    return () => {
+      try {
+        ipcRenderer.removeListener('updates:state-changed', listener);
+      } catch {
+        // The renderer may be shutting down.
+      }
+    };
+  },
   onStateChange: (callback) => {
     if (typeof callback !== 'function') return () => undefined;
     const listener = (_event, state) => {
