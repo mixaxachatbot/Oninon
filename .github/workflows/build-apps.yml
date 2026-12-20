@@ -158,6 +158,48 @@ jobs:
           fail_on_unmatched_files: true
           files: installers/*
 
+  readme:
+    name: Update README for new version
+    needs: [prepare, release, release-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Runs after both release jobs finish. The push uses GITHUB_TOKEN, so it does not
+      # start another workflow run and cannot loop.
+      - name: Write version and changes into README
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          git fetch --tags --force
+          tags=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 5 --json tagName --template '{{range .}}{{.tagName}}{{"\n"}}{{end}}')
+          previous=$(printf '%s\n' "$tags" | grep -vx "v${VERSION}" | head -n 1 || true)
+          echo "Previous release: ${previous:-none}"
+          node scripts/sync-readme.mjs "$VERSION" "$previous"
+
+      - name: Commit README
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          if git diff --quiet -- README.md; then
+            echo "README.md is already current."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git commit -m "Update README for v${VERSION}"
+          git pull --rebase origin main
+          git push origin HEAD:main
+
   release-macos:
     name: Publish macOS files
     needs: [prepare, macos]

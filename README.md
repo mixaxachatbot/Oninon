@@ -4,6 +4,10 @@ Oninon is a wallpaper studio for **Windows 11, macOS, Linux and Chromebook**, bu
 
 The app itself is black and white, so the backgrounds are the only colour on screen.
 
+<!-- current-version:start -->
+**Current version:** `v1.0.2` · [See what is new in v1.0.2](https://github.com/mixaxachatbot/backround-maker/releases/tag/v1.0.2)
+<!-- current-version:end -->
+
 ![Oninon — Explore](docs/screenshots/explore.webp)
 
 ![Oninon — Studio](docs/screenshots/studio.webp)
@@ -34,7 +38,8 @@ Oninon updates itself. You do not need to open the releases page again after the
   - **Linux:** replaces the running AppImage, or unpacks the `.deb` into your user data folder and runs it from there. No administrator password is needed.
   - **Chromebook (Linux app):** unpacks the `.deb` for your processor into your user data folder and runs it from there.
   - **Browser version:** has no installer. The service worker loads the newest files from the network when the page starts, so a normal reload gives the newest version.
-- **New versions:** every push to `main` gets its own patch release (`v1.0.1`, `v1.0.2`, and so on), so there is always a newer release for installed apps to find.
+- **New versions:** every push to `main` gets the next patch version: `v1.0.1`, then `v1.0.2`, then `v1.0.3`, and so on. There is always a newer release for installed apps to find.
+- **README:** after every release, the workflow writes the new version number and the list of changes into this README and commits it to `main`. The version line at the top and the [Version history](#version-history) below change on every update.
 
 > **One-time note:** releases before `v1.0.1` do not contain the updater. If you installed `v1.0.0` or older, install `v1.0.1` (or newer) once by hand from the [latest release](https://github.com/mixaxachatbot/backround-maker/releases). After that, every new release installs itself.
 
@@ -171,22 +176,34 @@ tests/                  Vitest suites for presets, renderer, files, native scrip
 build/                  App icons and macOS entitlements
 public/                 Web app manifest, service worker and PWA icons
 scripts/make-icons.mjs  Icon generator (app icons and public/icons)
-.github/workflows/      GitHub Actions build for Windows, macOS, Linux and Chromebook installers, and publish of the web version to GitHub Pages
+scripts/sync-readme.mjs Rewrites the version line and version history in README.md for each release
+.github/workflows/      GitHub Actions build for Windows, macOS, Linux and Chromebook installers, README update, and publish of the web version to GitHub Pages
 ```
 
 ## Tests
 
 ```bash
-npm test          # 76 tests: scenes, renderer, uploads, native scripts, live controller, main-process IPC and first-launch greeting
+npm test          # 92 tests: scenes, renderer, uploads, native scripts, live controller, main-process IPC, first-launch greeting and auto-update
 npm run typecheck
 npm run build
 ```
 
 The renderer tests run every preset at multiple sizes and times against a strict fake canvas context that rejects non-finite or out-of-range drawing values. Native script tests verify PowerShell quoting, AppleScript escaping and macOS error messages, and the Linux command plan for every supported desktop family. The main-process suite loads `electron/main.cjs` with a mocked Electron runtime, a temporary user-data folder and a stub `gsettings` command to exercise PNG validation, still and live apply flows, live fallback, export, wallpaper-file pruning, window-close cleanup and the one-time greeting without needing a display server. The renderer suite paints all 41 scenes at four sizes and three times to check every style stays valid.
 
+## Version history
+
+Every release goes up by one patch number: `v1.0.1`, `v1.0.2`, `v1.0.3`, and so on. The release workflow writes the current version line above and the list below on every update.
+
+<!-- changelog:start -->
+- **v1.0.2** (2026-12-20)
+  - Skip version files when publishing release installers
+- **v1.0.1** (2026-12-20)
+  - Add forced background auto-update with login start and blocking update screen
+<!-- changelog:end -->
+
 ## Privacy
 
-Everything stays on your machine. Uploaded images and saved scenes are stored locally in the `oninon` IndexedDB database inside the app's user-data folder. The app makes no network requests.
+Everything stays on your machine. Uploaded images and saved scenes are stored locally in the `oninon` IndexedDB database inside the app's user-data folder. The only network request the app makes is to GitHub: it reads the latest release and downloads the update file when a newer version exists. There is no telemetry and no account.
 
 ## License
 
