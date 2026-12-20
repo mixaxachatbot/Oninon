@@ -218,7 +218,15 @@ const electronMock = {
       setPermissionRequestHandler: () => undefined,
     },
   },
+  shell: {
+    openExternal: async (url: string) => {
+      lastOpenedUrl = url;
+      return true;
+    },
+  },
 };
+
+let lastOpenedUrl = '';
 
 const savedEnv = { ...process.env };
 const Module = require('node:module') as {
@@ -297,6 +305,9 @@ describe('Electron main process wiring', () => {
     expect([...ipcHandlers.keys()].sort()).toEqual(
       [
         'app:info',
+        'auth:get-token',
+        'auth:signin',
+        'auth:signout',
         'export:image',
         'live:get-payload',
         'updates:get-state',
@@ -330,6 +341,46 @@ describe('Electron main process wiring', () => {
       name: '',
     });
     await expect(invoke('live:get-payload')).resolves.toBeNull();
+  });
+
+  it('signs in through the browser handoff, stores the token and signs out', async () => {
+    lastOpenedUrl = '';
+    const pending = invoke('auth:signin');
+    for (let i = 0; i < 100 && !lastOpenedUrl; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(lastOpenedUrl).toMatch(/^https:\/\/backround-maker-u9pzqx\.freebuff\.site\/auth\/desktop\/start\?port=\d+&state=[a-f0-9]+$/);
+    const opened = new URL(lastOpenedUrl);
+    const port = opened.searchParams.get('port');
+    expect(opened.searchParams.get('state')).toMatch(/^[a-f0-9]{48}$/);
+    const token = 'eyJzdWIiOiJnb29nbGU6MSIsImV4cCI6OTk5OTk5OTk5OTk5OX0.c2lnbmF0dXJl';
+
+    // A wrong state is refused and does not store a token.
+    const bad = await fetch(`http://127.0.0.1:${port}/callback?state=wrong&token=${token}`);
+    expect(bad.status).toBe(400);
+    await expect(pending).resolves.toEqual({ ok: false, message: 'Sign-in did not finish. Try again.' });
+    await expect(invoke('auth:get-token')).resolves.toBe('');
+
+    // The real callback needs a new sign-in because the failed one ended the first listener.
+    lastOpenedUrl = '';
+    const second = invoke('auth:signin');
+    for (let i = 0; i < 100 && !lastOpenedUrl; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    const openedAgain = new URL(lastOpenedUrl);
+    const goodState = openedAgain.searchParams.get('state');
+    const good = await fetch(
+      `http://127.0.0.1:${openedAgain.searchParams.get('port')}/callback?state=${goodState}&token=${encodeURIComponent(token)}`,
+    );
+    expect(good.status).toBe(200);
+    expect(await good.text()).toContain('You are signed in');
+    await expect(second).resolves.toEqual({ ok: true, token });
+    await expect(invoke('auth:get-token')).resolves.toBe(token);
+    expect(JSON.parse(fs.readFileSync(path.join(userData, 'account-session.json'), 'utf8'))).toEqual({
+      token,
+    });
+    await expect(invoke('auth:signout')).resolves.toEqual({ ok: true });
+    await expect(invoke('auth:get-token')).resolves.toBe('');
   });
 
   it('sets a still wallpaper through the native Linux backend and saves the PNG', async () => {

@@ -2,8 +2,9 @@
  * Oninon hosted worker.
  *
  * Serves the static web app plus:
- *   /signin              Oninon sign-in page (Google or GitHub), then a redirect to the account provider
+ *   /signin              Oninon sign-in page (Sign in with Freebuff, or Google/GitHub if configured)
  *   /auth/freebuff/*     Session routes handled by @freebuff/auth
+ *   /auth/desktop/*      Browser sign-in handoff for the desktop app (loopback callback)
  *   /api/community       Shared community wallpapers (D1)
  *   /api/community/like  Like a shared wallpaper
  *   /api/errors          Error reports from the app (D1)
@@ -33,7 +34,7 @@ const CATEGORIES = new Set(['Abstract', 'Nature', 'Retro', 'Space', 'Minimal', '
 
 const CORS_HEADERS = {
   'access-control-allow-origin': '*',
-  'access-control-allow-headers': 'content-type',
+  'access-control-allow-headers': 'content-type, authorization',
   'access-control-allow-methods': 'GET,POST,OPTIONS',
 };
 
@@ -611,10 +612,33 @@ async function sessionCookie(env, user) {
   return `${SESSION_COOKIE}=${signed}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_MAX_AGE}`;
 }
 
-/** Signed in with the new OAuth session, or with an older account session. */
+function bearerToken(request) {
+  const header = request.headers.get('Authorization') || '';
+  const match = header.match(/^Bearer\s+(\S+)$/i);
+  return match ? match[1] : null;
+}
+
+/** Signed session token from the desktop app, sent as `Authorization: Bearer <token>`. */
+async function readBearerUser(request, env) {
+  const token = bearerToken(request);
+  if (!token) return null;
+  const value = await verifyValue(env, token);
+  if (!value) return null;
+  try {
+    const payload = JSON.parse(textFromB64url(value));
+    if (!payload || typeof payload.exp !== 'number' || payload.exp < Date.now()) return null;
+    return normalizeUser(payload);
+  } catch {
+    return null;
+  }
+}
+
+/** Signed in with the new OAuth session, the desktop token, or an older account session. */
 async function getAnyUser(request, env, auth) {
   const fresh = await readSessionUser(request, env);
   if (fresh) return fresh;
+  const desktop = await readBearerUser(request, env);
+  if (desktop) return desktop;
   if (!auth) return null;
   const legacy = await auth.getUser(request).catch(() => null);
   return normalizeUser(legacy);
@@ -791,14 +815,18 @@ async function handleSignOut(request, env, auth) {
 }
 
 /** Oninon-branded sign-in page with real Google and GitHub buttons. */
-function signInPage(returnTo, error) {
+function signInPage(env, returnTo, error) {
   const safe = safeReturnTo(returnTo);
   const query = encodeURIComponent(safe);
+  const freebuffUrl = `/auth/freebuff/signin?returnTo=${query}`;
   const googleUrl = `/auth/google/start?returnTo=${query}`;
   const githubUrl = `/auth/github/start?returnTo=${query}`;
+  const googleReady = providerReady(env, 'google');
+  const githubReady = providerReady(env, 'github');
   const errors = {
-    google_setup: 'Google sign-in is not set up on this server yet. Try GitHub, or try again later.',
-    github_setup: 'GitHub sign-in is not set up on this server yet. Try Google, or try again later.',
+    freebuff_setup: 'Sign in with Freebuff is not ready on this server yet. Try again later.',
+    google_setup: 'Google sign-in is not set up on this server yet. Use Continue with Freebuff.',
+    github_setup: 'GitHub sign-in is not set up on this server yet. Use Continue with Freebuff.',
     provider_failed: 'Sign-in did not finish. Please try again.',
     cancelled: 'Sign-in was cancelled.',
     state: 'The sign-in page expired. Please try again.',
@@ -842,13 +870,98 @@ h1{margin:0 0 8px;font-family:Georgia,"Times New Roman",serif;font-size:32px;fon
   <h1>Sign in</h1>
   <p class="sub">Sign in to Oninon to share scenes in the Community.</p>
   ${alert}
-  <a class="provider primary" href="${googleUrl}">${googleMark}Continue with Google</a>
-  <a class="provider secondary" href="${githubUrl}">${githubMark}Continue with GitHub</a>
-  <p class="note">Google and GitHub sign you in on their own secure page. Oninon never sees your password.</p>
+  <a class="provider primary" href="${freebuffUrl}">Continue with Freebuff</a>
+  ${googleReady ? `<a class="provider secondary" href="${googleUrl}">${googleMark}Continue with Google</a>` : ''}
+  ${githubReady ? `<a class="provider secondary" href="${githubUrl}">${githubMark}Continue with GitHub</a>` : ''}
+  <p class="note">Freebuff signs you in with Google, GitHub or Apple on their own secure page. Oninon never sees your password.</p>
   <a class="back" href="/#settings">← Back to Oninon</a>
 </main>
 </body>
 </html>`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Desktop app sign-in: browser sign-in, then a loopback handoff        */
+/* ------------------------------------------------------------------ */
+
+const DESKTOP_COOKIE = 'oninon_desktop';
+const DESKTOP_COOKIE_MAX_AGE = 900;
+const DESKTOP_SESSION_MAX_AGE = 90 * 24 * 3600;
+
+function plainPage(title, message, status = 200) {
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#070708;color:#f4f4f5;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}main{max-width:420px;padding:32px;border:1px solid rgba(255,255,255,.12);border-radius:20px;background:#101012;text-align:center}p{color:#a1a1aa;line-height:1.55}</style></head><body><main><h1>${title}</h1><p>${message}</p></main></body></html>`;
+  return new Response(html, {
+    status,
+    headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' },
+  });
+}
+
+/** The desktop app opens this in the browser with its loopback port and a random state. */
+async function startDesktopAuth(request, env) {
+  const url = new URL(request.url);
+  const port = Number(url.searchParams.get('port'));
+  const state = String(url.searchParams.get('state') || '');
+  const validPort = Number.isInteger(port) && port >= 1024 && port <= 65535;
+  const validState = /^[A-Za-z0-9_-]{8,200}$/.test(state);
+  if (!validPort || !validState) {
+    return plainPage('Sign-in link is not valid', 'Open Oninon and press Sign in again.', 400);
+  }
+  const sealed = await signValue(
+    env,
+    b64urlFromText(JSON.stringify({ p: port, s: state, exp: Date.now() + DESKTOP_COOKIE_MAX_AGE * 1000 })),
+  );
+  const cookie = `${DESKTOP_COOKIE}=${sealed}; Path=/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=${DESKTOP_COOKIE_MAX_AGE}`;
+  const finish = encodeURIComponent('/auth/desktop/finish');
+  return withCookies(`/auth/freebuff/signin?returnTo=${finish}`, [cookie], 302);
+}
+
+/** After Freebuff sign-in: create a signed app token and hand it to the loopback listener. */
+async function finishDesktopAuth(request, env, auth) {
+  const clear = `${DESKTOP_COOKIE}=; Path=/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+  const raw = getCookie(request, DESKTOP_COOKIE);
+  const verified = raw ? await verifyValue(env, raw) : null;
+  let saved = null;
+  if (verified) {
+    try {
+      saved = JSON.parse(textFromB64url(verified));
+    } catch {
+      saved = null;
+    }
+  }
+  if (
+    !saved ||
+    !Number.isInteger(saved.p) ||
+    saved.p < 1024 ||
+    saved.p > 65535 ||
+    typeof saved.s !== 'string' ||
+    !/^[A-Za-z0-9_-]{8,200}$/.test(saved.s) ||
+    typeof saved.exp !== 'number' ||
+    Date.now() > saved.exp
+  ) {
+    return withCookies('/signin?error=state', [clear], 303);
+  }
+  if (!auth) {
+    return withCookies('/signin?error=freebuff_setup', [clear], 303);
+  }
+  const user = await getAnyUser(request, env, auth);
+  if (!user) {
+    return new Response(null, {
+      status: 303,
+      headers: { location: '/signin?error=provider_failed', 'cache-control': 'no-store', 'set-cookie': clear },
+    });
+  }
+  const payload = b64urlFromText(
+    JSON.stringify({
+      sub: user.sub,
+      name: user.name || '',
+      email: user.email || '',
+      picture: user.picture || '',
+      exp: Date.now() + DESKTOP_SESSION_MAX_AGE * 1000,
+    }),
+  );
+  const token = await signValue(env, payload);
+  const target = `http://127.0.0.1:${saved.p}/callback?state=${encodeURIComponent(saved.s)}&token=${encodeURIComponent(token)}`;
+  return withCookies(target, [clear], 302);
 }
 
 async function handleRequest(request, env, auth) {
@@ -856,6 +969,12 @@ async function handleRequest(request, env, auth) {
   const path = url.pathname;
   if (path.startsWith('/api/')) return handleApi(request, env, auth);
 
+  if (path === '/auth/desktop/start' && request.method === 'GET') {
+    return startDesktopAuth(request, env);
+  }
+  if (path === '/auth/desktop/finish' && request.method === 'GET') {
+    return finishDesktopAuth(request, env, auth);
+  }
   if ((path === '/auth/google/start' || path === '/auth/github/start') && request.method === 'GET') {
     return startOAuth(request, env, path.includes('/google/') ? 'google' : 'github');
   }
@@ -877,7 +996,7 @@ async function handleRequest(request, env, auth) {
   }
   if ((path === '/signin' || path === '/login') && (request.method === 'GET' || request.method === 'HEAD')) {
     return new Response(
-      request.method === 'HEAD' ? null : signInPage(url.searchParams.get('returnTo'), url.searchParams.get('error')),
+      request.method === 'HEAD' ? null : signInPage(env, url.searchParams.get('returnTo'), url.searchParams.get('error')),
       {
         headers: {
           'content-type': 'text/html; charset=utf-8',

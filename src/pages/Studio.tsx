@@ -119,8 +119,8 @@ export function StudioPage({
         kind: 'info',
         title: 'Sign in to share',
         detail: signInAvailable
-          ? 'Open Settings → Account and press Sign in (choose Google or GitHub), then press Share again.'
-          : 'Sharing works in the hosted web app. Sign in there with Google or GitHub, then press Share.',
+          ? 'Open Settings → Account and press Sign in (sign in with Google, GitHub or Apple), then press Share again.'
+          : 'Sharing works in the hosted web app. Sign in there with Google, GitHub or Apple, then press Share.',
       });
       return;
     }

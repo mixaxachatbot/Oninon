@@ -13,6 +13,9 @@ contextBridge.exposeInMainWorld('oninon', {
   getState: () => ipcRenderer.invoke('wallpaper:get-state'),
   exportImage: (payload) => ipcRenderer.invoke('export:image', payload),
   getLivePayload: () => ipcRenderer.invoke('live:get-payload'),
+  signIn: () => ipcRenderer.invoke('auth:signin'),
+  signOut: () => ipcRenderer.invoke('auth:signout'),
+  getAuthToken: () => ipcRenderer.invoke('auth:get-token'),
   getUpdateState: () => ipcRenderer.invoke('updates:get-state'),
   retryUpdate: () => ipcRenderer.invoke('updates:retry'),
   onUpdateState: (callback) => {

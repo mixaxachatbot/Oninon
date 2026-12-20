@@ -1,8 +1,10 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, dialog, ipcMain, screen, session } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, screen, session, shell } = require('electron');
 const fs = require('fs');
 const fsp = fs.promises;
+const http = require('http');
+const crypto = require('crypto');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { pathToFileURL } = require('url');
@@ -49,6 +51,10 @@ function bootstrap() {
   let originalWallpaper = '';
   let restoreStarted = false;
   let desktopRestored = false;
+  let signInPending = null;
+
+  // The hosted Oninon worker handles sign-in (Sign in with Freebuff) and the community API.
+  const AUTH_ORIGIN = 'https://backround-maker-u9pzqx.freebuff.site';
 
   function originalWallpaperFile() {
     return path.join(app.getPath('userData'), 'original-wallpaper.json');
@@ -203,6 +209,139 @@ function bootstrap() {
     const target = pickWindowsWallpaper(current);
     if (!target) return Promise.resolve();
     return applyStillWallpaper(target).then(() => undefined).catch(() => undefined);
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Account sign-in (desktop)                                         */
+  /* ---------------------------------------------------------------- */
+
+  function sessionTokenFile() {
+    return path.join(app.getPath('userData'), 'account-session.json');
+  }
+
+  function isValidSessionToken(token) {
+    return (
+      typeof token === 'string' &&
+      token.length > 20 &&
+      token.length <= 8192 &&
+      /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)
+    );
+  }
+
+  function readSessionToken() {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(sessionTokenFile(), 'utf8'));
+      return parsed && typeof parsed.token === 'string' && isValidSessionToken(parsed.token)
+        ? parsed.token
+        : '';
+    } catch {
+      return '';
+    }
+  }
+
+  function saveSessionToken(token) {
+    fs.mkdirSync(path.dirname(sessionTokenFile()), { recursive: true });
+    fs.writeFileSync(sessionTokenFile(), JSON.stringify({ token }), { mode: 0o600 });
+  }
+
+  function clearSessionToken() {
+    try {
+      fs.unlinkSync(sessionTokenFile());
+    } catch {
+      // Already signed out.
+    }
+  }
+
+  const SIGNED_IN_PAGE =
+    '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Oninon sign-in</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#070708;color:#f4f4f5;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}main{max-width:420px;padding:32px;border:1px solid rgba(255,255,255,.12);border-radius:20px;background:#101012;text-align:center}p{color:#a1a1aa;line-height:1.55}</style></head><body><main><h1>You are signed in</h1><p>You can close this tab and go back to Oninon.</p></main></body></html>';
+
+  // Open the hosted sign-in page in the default browser. After sign-in the worker
+  // redirects to a short-lived local listener on 127.0.0.1 with the signed app token.
+  function signInWithBrowser() {
+    if (signInPending) return signInPending;
+    signInPending = new Promise((resolve) => {
+      let settled = false;
+      let timer = null;
+      const state = crypto.randomBytes(24).toString('hex');
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        signInPending = null;
+        try {
+          server.close();
+        } catch {
+          // The listener may already be closed.
+        }
+        resolve(result);
+      };
+      const reply = (response, status, html) => {
+        response.writeHead(status, {
+          'content-type': 'text/html; charset=utf-8',
+          'cache-control': 'no-store',
+          connection: 'close',
+        });
+        response.end(html);
+      };
+      const server = http.createServer((request, response) => {
+        let target = null;
+        try {
+          target = new URL(request.url || '/', 'http://127.0.0.1');
+        } catch {
+          target = null;
+        }
+        if (!target || target.pathname !== '/callback') {
+          reply(response, 404, 'Not found.');
+          return;
+        }
+        const gotState = target.searchParams.get('state') || '';
+        const token = target.searchParams.get('token') || '';
+        if (gotState !== state || !isValidSessionToken(token)) {
+          reply(
+            response,
+            400,
+            '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Oninon sign-in</title></head><body><p>Sign-in did not finish. Return to Oninon and try again.</p></body></html>',
+          );
+          finish({ ok: false, message: 'Sign-in did not finish. Try again.' });
+          return;
+        }
+        try {
+          saveSessionToken(token);
+        } catch {
+          reply(
+            response,
+            500,
+            '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Oninon sign-in</title></head><body><p>Oninon could not save the sign-in. Return to Oninon and try again.</p></body></html>',
+          );
+          finish({ ok: false, message: 'Oninon could not save the sign-in.' });
+          return;
+        }
+        reply(response, 200, SIGNED_IN_PAGE);
+        finish({ ok: true, token });
+      });
+      server.on('error', () => {
+        finish({ ok: false, message: 'Oninon could not start the sign-in listener.' });
+      });
+      server.listen(0, '127.0.0.1', () => {
+        const address = server.address();
+        const port = address && typeof address === 'object' ? address.port : 0;
+        if (!port) {
+          finish({ ok: false, message: 'Oninon could not start the sign-in listener.' });
+          return;
+        }
+        const url = `${AUTH_ORIGIN}/auth/desktop/start?port=${port}&state=${state}`;
+        try {
+          Promise.resolve(shell.openExternal(url)).catch(() => {
+            finish({ ok: false, message: 'Oninon could not open your browser for sign-in.' });
+          });
+        } catch {
+          finish({ ok: false, message: 'Oninon could not open your browser for sign-in.' });
+        }
+      });
+      timer = setTimeout(() => finish({ ok: false, message: 'Sign-in timed out. Try again.' }), 5 * 60 * 1000);
+      if (typeof timer.unref === 'function') timer.unref();
+    });
+    return signInPending;
   }
 
   // Never leave the update screen stuck on an error: try again by itself every 8 seconds.
@@ -538,6 +677,19 @@ function bootstrap() {
     ipcMain.handle('updates:retry', (event) => {
       if (!isMainSender(event)) return { ok: false, message: 'This request is not allowed.' };
       return runUpdateFlow();
+    });
+
+    ipcMain.handle('auth:get-token', (event) => (isMainSender(event) ? readSessionToken() : null));
+
+    ipcMain.handle('auth:signin', (event) => {
+      if (!isMainSender(event)) return { ok: false, message: 'This request is not allowed.' };
+      return signInWithBrowser();
+    });
+
+    ipcMain.handle('auth:signout', (event) => {
+      if (!isMainSender(event)) return { ok: false, message: 'This request is not allowed.' };
+      clearSessionToken();
+      return { ok: true };
     });
 
     ipcMain.handle('wallpaper:get-state', () => wallpaperState);

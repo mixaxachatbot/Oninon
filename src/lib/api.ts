@@ -24,13 +24,35 @@ function currentOrigin(): string {
   return typeof window === 'undefined' ? '' : window.location.origin;
 }
 
+interface DesktopAuthBridge {
+  getAuthToken?: () => Promise<string | null>;
+}
+
+function desktopAuthBridge(): DesktopAuthBridge | null {
+  if (typeof window === 'undefined') return null;
+  const bridge = (window as unknown as { oninon?: DesktopAuthBridge }).oninon;
+  return bridge && typeof bridge.getAuthToken === 'function' ? bridge : null;
+}
+
 function desktopClient(): boolean {
   return typeof window !== 'undefined' && Boolean((window as unknown as { oninon?: unknown }).oninon);
 }
 
-/** Account sign-in works on the hosted web app (production and preview). */
+/** The desktop app sends the account token from the main process as a bearer header. */
+async function authHeaders(): Promise<Record<string, string>> {
+  const bridge = desktopAuthBridge();
+  if (!bridge || !bridge.getAuthToken) return {};
+  try {
+    const token = await bridge.getAuthToken();
+    return token ? { authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Account sign-in works in the desktop app and on the hosted web app (production and preview). */
 export const authAvailable =
-  typeof window !== 'undefined' && !desktopClient() && HOSTED_ORIGINS.has(currentOrigin());
+  typeof window !== 'undefined' && (desktopClient() || HOSTED_ORIGINS.has(currentOrigin()));
 
 /** The hosted worker API. Other hosts (dev server, desktop app) call the live site. */
 export const apiOrigin =
@@ -62,8 +84,10 @@ async function readJson<T>(response: Response): Promise<T> {
 export async function fetchSession(): Promise<SessionUser | null> {
   if (!authAvailable) return null;
   try {
+    const headers = await authHeaders();
     const response = await fetch(`${apiOrigin}/auth/session`, {
-      credentials: 'include',
+      credentials: desktopClient() ? 'omit' : 'include',
+      headers,
       cache: 'no-store',
     });
     if (!response.ok) return null;
@@ -127,8 +151,8 @@ export async function shareCommunityScene(
   };
   const response = await fetch(`${apiOrigin}/api/community`, {
     method: 'POST',
-    credentials: 'include',
-    headers: { 'content-type': 'application/json' },
+    credentials: desktopClient() ? 'omit' : 'include',
+    headers: { 'content-type': 'application/json', ...(await authHeaders()) },
     body: JSON.stringify(body),
   });
   const data = await readJson<{ item?: RawCommunityItem }>(response);

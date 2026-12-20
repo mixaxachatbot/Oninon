@@ -93,6 +93,12 @@ function createWebBridge(): DesktopBridge {
       return { ok: true, message: 'PNG downloaded.' };
     },
     getLivePayload: async (): Promise<LivePayload | null> => null,
+    signIn: async () => ({
+      ok: false,
+      message: 'Sign in on the hosted web app.',
+    }),
+    signOut: async () => ({ ok: true }),
+    getAuthToken: async () => null,
     onStateChange: () => () => undefined,
     getUpdateState: async (): Promise<UpdateState> => currentUpdate,
     retryUpdate: async (): Promise<UpdateState> => currentUpdate,

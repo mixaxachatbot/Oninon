@@ -3,6 +3,7 @@ import { Heart, LoaderCircle, RefreshCw, SlidersHorizontal, Users } from 'lucide
 import type { CommunityItem, Scene } from '../types';
 import { SCENE_STYLE_LABELS } from '../types';
 import { apiOrigin, fetchCommunity, likeCommunityScene, signInUrl } from '../lib/api';
+import { isDesktopApp } from '../lib/bridge';
 import { SceneCanvas } from '../components/SceneCanvas';
 import { Reveal } from '../components/Reveal';
 import { useAccount } from '../state/AccountContext';
@@ -35,7 +36,9 @@ function writeLiked(liked: Set<string>): void {
 
 export function CommunityPage({ onOpenScene }: CommunityPageProps) {
   const pushToast = useToast();
-  const { user, available, displayName } = useAccount();
+  const { user, available, displayName, signIn } = useAccount();
+  const [signingIn, setSigningIn] = useState(false);
+  const [signInError, setSignInError] = useState('');
   const [items, setItems] = useState<CommunityItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -106,6 +109,18 @@ export function CommunityPage({ onOpenScene }: CommunityPageProps) {
     }
   };
 
+  const handleSignIn = async () => {
+    if (signingIn) return;
+    setSigningIn(true);
+    setSignInError('');
+    try {
+      const result = await signIn();
+      if (!result.ok) setSignInError(result.message || 'Sign-in did not finish. Try again.');
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
   const liveCount = items.filter((item) => item.scene.animated !== false).length;
 
   return (
@@ -129,9 +144,20 @@ export function CommunityPage({ onOpenScene }: CommunityPageProps) {
               Signed in as {displayName}
             </span>
           ) : available ? (
-            <a className="btn btn-primary" href={signInUrl('/#community')}>
-              Sign in to share
-            </a>
+            isDesktopApp ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => void handleSignIn()}
+                disabled={signingIn}
+              >
+                {signingIn ? 'Waiting for your browser…' : 'Sign in to share'}
+              </button>
+            ) : (
+              <a className="btn btn-primary" href={signInUrl('/#community')}>
+                Sign in to share
+              </a>
+            )
           ) : (
             <a
               className="btn btn-secondary"
@@ -145,10 +171,16 @@ export function CommunityPage({ onOpenScene }: CommunityPageProps) {
         </div>
       </header>
 
+      {signInError ? (
+        <div className="community-hint" role="alert">
+          {signInError}
+        </div>
+      ) : null}
+
       <div className="community-hint">
         <strong>How sharing works:</strong> open a scene in the Studio and press Share. You need an
-        Oninon account (sign in with Google or GitHub) on the hosted web app. Uploaded pictures are
-        never shared; only the colours, style, effects and name.
+        Oninon account (sign in with Google, GitHub or Apple). Uploaded pictures are never shared;
+        only the colours, style, effects and name.
       </div>
 
       <div className="section-heading community-toolbar">

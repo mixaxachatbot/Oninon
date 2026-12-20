@@ -213,6 +213,9 @@ export interface DesktopBridge {
   getState: () => Promise<WallpaperState>;
   exportImage: (payload: { pngDataUrl: string; suggestedName: string }) => Promise<ExportResult>;
   getLivePayload: () => Promise<LivePayload | null>;
+  signIn: () => Promise<{ ok: boolean; token?: string; message?: string }>;
+  signOut: () => Promise<{ ok: boolean; message?: string }>;
+  getAuthToken: () => Promise<string | null>;
   onStateChange: (callback: (state: WallpaperState) => void) => () => void;
   getUpdateState: () => Promise<UpdateState>;
   retryUpdate: () => Promise<UpdateState | null>;

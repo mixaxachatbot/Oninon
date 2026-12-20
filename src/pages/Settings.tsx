@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Bug,
   ExternalLink,
@@ -55,9 +56,32 @@ const TINT_OPTIONS: { id: ThemeTint; label: string }[] = [
 
 export function SettingsPage({ info, onShowIntro, onOpenErrors }: SettingsPageProps) {
   const { settings, updateSettings } = useLibrary();
-  const { user, loading, available, displayName } = useAccount();
+  const { user, loading, available, displayName, signIn, signOut } = useAccount();
   const musicSupported = isMusicSupported();
   const hostedUrl = `${apiOrigin}/#settings`;
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState('');
+
+  const handleSignIn = async () => {
+    setAuthBusy(true);
+    setAuthError('');
+    try {
+      const result = await signIn();
+      if (!result.ok) setAuthError(result.message || 'Sign-in did not finish. Try again.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    setAuthBusy(true);
+    setAuthError('');
+    try {
+      await signOut();
+    } finally {
+      setAuthBusy(false);
+    }
+  };
 
   const toggleMusic = () => {
     const next = !settings.musicEnabled;
@@ -183,7 +207,7 @@ export function SettingsPage({ info, onShowIntro, onOpenErrors }: SettingsPagePr
             </span>
             <div>
               <h2 id="account-heading">Account</h2>
-              <p>Sign in with Google or GitHub to share scenes in the Community.</p>
+              <p>Sign in with Google, GitHub or Apple through Freebuff to share scenes in the Community.</p>
             </div>
           </div>
 
@@ -207,25 +231,54 @@ export function SettingsPage({ info, onShowIntro, onOpenErrors }: SettingsPagePr
                   {user.email ? <span>{user.email}</span> : <span>Signed in</span>}
                 </div>
               </div>
-              <form method="post" action={signOutUrl()}>
-                <button type="submit" className="btn btn-secondary btn-sm">
+              {isDesktopApp ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => void handleSignOut()}
+                  disabled={authBusy}
+                >
                   <LogOut size={14} aria-hidden="true" />
-                  Sign out
+                  {authBusy ? 'Signing out…' : 'Sign out'}
                 </button>
-              </form>
+              ) : (
+                <form method="post" action={signOutUrl()}>
+                  <button type="submit" className="btn btn-secondary btn-sm">
+                    <LogOut size={14} aria-hidden="true" />
+                    Sign out
+                  </button>
+                </form>
+              )}
             </div>
           ) : loading ? (
             <p className="settings-note">Checking your sign-in…</p>
           ) : available ? (
             <div className="account-signin">
-              <a className="btn btn-primary" href={signInUrl('/#settings')}>
-                <LogIn size={15} aria-hidden="true" />
-                Sign in
-              </a>
+              {isDesktopApp ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => void handleSignIn()}
+                  disabled={authBusy}
+                >
+                  <LogIn size={15} aria-hidden="true" />
+                  {authBusy ? 'Waiting for your browser…' : 'Sign in'}
+                </button>
+              ) : (
+                <a className="btn btn-primary" href={signInUrl('/#settings')}>
+                  <LogIn size={15} aria-hidden="true" />
+                  Sign in
+                </a>
+              )}
+              {authError ? (
+                <p className="settings-note" role="alert">
+                  {authError}
+                </p>
+              ) : null}
               <p className="settings-note">
-                On the next screen, choose <strong>Google</strong> or <strong>GitHub</strong>.
-                The sign-in page keeps your password private; Oninon only sees your name, email and
-                picture.
+                {isDesktopApp
+                  ? 'Oninon opens the sign-in page in your browser. Sign in with Google, GitHub or Apple through Freebuff, then go back to Oninon.'
+                  : 'On the next screen, choose Google, GitHub or Apple through Freebuff. The sign-in page keeps your password private; Oninon only sees your name, email and picture.'}
               </p>
             </div>
           ) : (
