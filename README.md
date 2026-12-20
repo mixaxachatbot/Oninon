@@ -5,7 +5,7 @@ Oninon is a wallpaper studio for **Windows 11, macOS, Linux and Chromebook**, bu
 The app itself is black and white, so the backgrounds are the only colour on screen.
 
 <!-- current-version:start -->
-**Current version:** `v1.2.1` · [See what is new in v1.2.1](https://github.com/mixaxachatbot/backround-maker/releases/tag/v1.2.1)
+**Current version:** `v1.2.2` · [See what is new in v1.2.2](https://github.com/mixaxachatbot/backround-maker/releases/tag/v1.2.2)
 <!-- current-version:end -->
 
 ![Oninon — Explore](docs/screenshots/explore.webp)
@@ -245,6 +245,8 @@ The release workflow takes the version from `package.json` (next patch number on
 A new release stays a draft on GitHub while the files are still uploading, so installed apps cannot see it. It is published only after every file is attached and the notes switch to the released text. Oninon only updates to a version whose release note is released (the app ignores a newer version that still says *Until I release ... stay tuned* or has no released text yet, and checks again quietly every 60 seconds until it changes). Updates never block the app: the window opens at once, the download and unpack run in the background, and the update installs on **Restart** or when Oninon quits. A hidden login start checks and installs without opening a window. On Windows the update file is the portable archive (`oninon-<version>-win-x64.rar`). Oninon downloads it, extracts it with `tar.exe`, waits for the app to exit, copies the new files into the app folder and starts `oninon.exe` again. Releases up to `v1.1.8` used the `.exe` setup installer (`/S` silent install), so the `.exe` stays in the release as a fallback for those versions.
 
 <!-- changelog:start -->
+- **v1.2.2** (2026-12-20) — **Working**. Get v1.2.2 or auto update in Oninon.
+  - Fix macOS live wallpaper crash and add export formats, quick downloads and UI polish
 - **v1.2.1** (2026-12-20) — **Working**. Get v1.2.1 or auto update in Oninon.
   - Add labeled Rust (Tauri) test builds for macOS and Windows
   - Make Oninon open at once with background updates and cached previews
