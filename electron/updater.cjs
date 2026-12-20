@@ -26,6 +26,8 @@ const CHECK_TIMEOUT_MS = 15000;
 const WORKING_RELEASE_PATTERN = /Until I release|stay tuned|Not released yet/i;
 const READY_MARKER_PATTERN = /oninon-release-status:\s*released/i;
 const WORKING_MARKER_PATTERN = /oninon-release-status:\s*working/i;
+// Released notes always end with "Get [vX.Y.Z](...) or auto update in Oninon."
+const RELEASED_TEXT_PATTERN = /auto update in Oninon|Get\s*\[?v?\d+\.\d+/i;
 // Default per-user install folder of the Windows setup (nsis, oneClick: false).
 const WINDOWS_INSTALLED_EXE = '%LOCALAPPDATA%\\Programs\\oninon\\oninon.exe';
 
@@ -57,11 +59,15 @@ function compareVersions(a, b) {
 function isReleaseReady(release) {
   if (!release) return false;
   if (release.ready === false) return false;
+  // The release-page fallback reads the page text itself and sets `ready`.
+  if (release.ready === true) return true;
   const body = typeof release.body === 'string' ? release.body : '';
   if (WORKING_MARKER_PATTERN.test(body)) return false;
   if (READY_MARKER_PATTERN.test(body)) return true;
   if (WORKING_RELEASE_PATTERN.test(body)) return false;
-  return true;
+  // Only notes with the released text count. A release with missing or unknown notes
+  // is still being prepared, so the app waits until it is published.
+  return RELEASED_TEXT_PATTERN.test(body);
 }
 
 /** Pick the update file for this computer from a GitHub release asset list. */
@@ -212,7 +218,8 @@ async function fetchLatestRelease(fetchImpl) {
         throw new Error('The update server sent an unexpected answer.');
       }
       const working = WORKING_MARKER_PATTERN.test(html) || WORKING_RELEASE_PATTERN.test(html);
-      return { tag_name: `v${version}`, assets: fallbackAssets(repo, version), ready: !working };
+      const released = READY_MARKER_PATTERN.test(html) || RELEASED_TEXT_PATTERN.test(html);
+      return { tag_name: `v${version}`, assets: fallbackAssets(repo, version), ready: !working && released };
     } catch (error) {
       lastError = error;
     }

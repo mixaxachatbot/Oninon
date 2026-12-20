@@ -166,15 +166,20 @@ jobs:
           node scripts/release-notes.mjs "${{ needs.prepare.outputs.version }}" "$previous" working > release-notes.md
           cat release-notes.md
 
-      - name: Create or update GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.prepare.outputs.tag }}
-          name: Oninon ${{ needs.prepare.outputs.tag }}
-          target_commitish: ${{ github.sha }}
-          body_path: release-notes.md
-          fail_on_unmatched_files: true
-          files: installers/*
+      # The release stays a draft, so installed Oninon apps do not see it yet. The
+      # release-macos job adds the macOS files, switches the notes to released and
+      # publishes the release after every file is attached.
+      - name: Create draft GitHub Release with the first files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft --title "Oninon $TAG" --notes-file release-notes.md
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --draft --title "Oninon $TAG" --target "$GITHUB_SHA" --notes-file release-notes.md
+          fi
+          gh release upload "$TAG" installers/* --repo "$GITHUB_REPOSITORY" --clobber
 
   readme:
     name: Update README for new version
@@ -249,12 +254,12 @@ jobs:
           node scripts/release-notes.mjs "${{ needs.prepare.outputs.version }}" "$previous" released > release-notes.md
           cat release-notes.md
 
-      - name: Add macOS files to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.prepare.outputs.tag }}
-          name: Oninon ${{ needs.prepare.outputs.tag }}
-          target_commitish: ${{ github.sha }}
-          body_path: release-notes.md
-          fail_on_unmatched_files: true
-          files: installers/*
+      # Every file is attached now: add the macOS files and publish the release. Only
+      # now can installed apps find it on GitHub and auto-update.
+      - name: Add macOS files and publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          gh release upload "$TAG" installers/* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest --notes-file release-notes.md

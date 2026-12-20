@@ -122,7 +122,9 @@ describe('update version helpers', () => {
         body: '<!-- oninon-release-status: released -->\n\nGet v1.0.1.',
       }),
     ).toBe(true);
-    expect(isReleaseReady({ body: '' })).toBe(true);
+    expect(isReleaseReady({ body: '' })).toBe(false);
+    expect(isReleaseReady({ body: '**Working**\n\nStill building the files.' })).toBe(false);
+    expect(isReleaseReady({ body: '**Working**\n\nGet [v1.0.1](https://example.test) or auto update in Oninon.' })).toBe(true);
     expect(isReleaseReady({ ready: false, body: RELEASED_BODY })).toBe(false);
     expect(isReleaseReady(null)).toBe(false);
   });
@@ -154,6 +156,34 @@ describe('update downloads', () => {
     const release = await fetchLatestRelease(fetchImpl as unknown as typeof fetch);
     expect(release.tag_name).toBe('v1.0.13');
     expect(isReleaseReady(release)).toBe(false);
+  });
+
+  it('treats a release page with empty or missing notes as not released yet', async () => {
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.startsWith('https://api.github.com/')) throw new TypeError('fetch failed');
+      return {
+        ok: true,
+        status: 200,
+        url: 'https://github.com/mixaxachatbot/Oninon/releases/tag/v1.0.13',
+        text: async () => '<html><body><h1>Oninon v1.0.13</h1></body></html>',
+      };
+    });
+    const release = await fetchLatestRelease(fetchImpl as unknown as typeof fetch);
+    expect(isReleaseReady(release)).toBe(false);
+  });
+
+  it('treats a release page with the released text as ready', async () => {
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.startsWith('https://api.github.com/')) throw new TypeError('fetch failed');
+      return {
+        ok: true,
+        status: 200,
+        url: 'https://github.com/mixaxachatbot/Oninon/releases/tag/v1.0.13',
+        text: async () => `<html><body>${RELEASED_BODY}</body></html>`,
+      };
+    });
+    const release = await fetchLatestRelease(fetchImpl as unknown as typeof fetch);
+    expect(isReleaseReady(release)).toBe(true);
   });
 
   it('falls back to the public release page when the GitHub API fails', async () => {
