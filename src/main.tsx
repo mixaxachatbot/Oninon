@@ -9,6 +9,8 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { isLiveWindow } from './lib/bridge';
 import { ToastProvider } from './state/ToastContext';
 import { LibraryProvider } from './state/LibraryContext';
+import { AccountProvider } from './state/AccountContext';
+import { installErrorCapture } from './lib/errorLog';
 
 // Make the hosted web version installable as an app and usable offline.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
@@ -33,13 +35,17 @@ if (isLiveWindow()) {
     </StrictMode>,
   );
 } else {
+  // Save runtime errors so the Errors tab can show them and the helper can read them.
+  installErrorCapture(() => window.location.hash.replace(/^#\/?/, '') || 'explore');
   root.render(
     <StrictMode>
       <ErrorBoundary>
         <ToastProvider>
-          <LibraryProvider>
-            <App />
-          </LibraryProvider>
+          <AccountProvider>
+            <LibraryProvider>
+              <App />
+            </LibraryProvider>
+          </AccountProvider>
         </ToastProvider>
       </ErrorBoundary>
     </StrictMode>,

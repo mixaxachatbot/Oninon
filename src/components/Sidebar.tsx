@@ -1,9 +1,19 @@
-import { Compass, Images, MonitorPlay, SlidersHorizontal, Square } from 'lucide-react';
+import {
+  Bug,
+  Compass,
+  Images,
+  MonitorPlay,
+  Settings,
+  SlidersHorizontal,
+  Square,
+  Users,
+} from 'lucide-react';
 import type { AppInfo, WallpaperState } from '../types';
 import { platformLabel } from '../lib/bridge';
+import { useAccount } from '../state/AccountContext';
 import { Logo } from './Logo';
 
-export type Page = 'explore' | 'studio' | 'library';
+export type Page = 'explore' | 'community' | 'studio' | 'library' | 'errors' | 'settings';
 
 interface SidebarProps {
   page: Page;
@@ -16,10 +26,16 @@ interface SidebarProps {
   assetCount: number;
 }
 
-const NAV_ITEMS: { page: Page; label: string; icon: typeof Compass }[] = [
+const PRIMARY_ITEMS: { page: Page; label: string; icon: typeof Compass }[] = [
   { page: 'explore', label: 'Explore', icon: Compass },
+  { page: 'community', label: 'Community', icon: Users },
   { page: 'studio', label: 'Studio', icon: SlidersHorizontal },
   { page: 'library', label: 'Library', icon: Images },
+];
+
+const SECONDARY_ITEMS: { page: Page; label: string; icon: typeof Compass }[] = [
+  { page: 'errors', label: 'Errors', icon: Bug },
+  { page: 'settings', label: 'Settings', icon: Settings },
 ];
 
 export function Sidebar({
@@ -32,9 +48,30 @@ export function Sidebar({
   sceneCount,
   assetCount,
 }: SidebarProps) {
+  const { user, displayName } = useAccount();
   const libraryCount = sceneCount + assetCount;
   const isDesktop = Boolean(info?.isDesktop);
   const onChromebook = !isDesktop && info?.platform === 'chromeos';
+
+  const renderItem = (item: { page: Page; label: string; icon: typeof Compass }) => {
+    const Icon = item.icon;
+    const active = page === item.page;
+    return (
+      <button
+        key={item.page}
+        type="button"
+        className={`nav-item${active ? ' is-active' : ''}`}
+        aria-current={active ? 'page' : undefined}
+        onClick={() => onNavigate(item.page)}
+      >
+        <Icon size={18} strokeWidth={2} aria-hidden="true" />
+        <span className="nav-label">{item.label}</span>
+        {item.page === 'library' && libraryCount > 0 ? (
+          <span className="nav-badge">{libraryCount}</span>
+        ) : null}
+      </button>
+    );
+  };
 
   return (
     <aside className="sidebar">
@@ -47,25 +84,13 @@ export function Sidebar({
       </button>
 
       <nav className="nav" aria-label="Main">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          const active = page === item.page;
-          return (
-            <button
-              key={item.page}
-              type="button"
-              className={`nav-item${active ? ' is-active' : ''}`}
-              aria-current={active ? 'page' : undefined}
-              onClick={() => onNavigate(item.page)}
-            >
-              <Icon size={18} strokeWidth={2} aria-hidden="true" />
-              <span className="nav-label">{item.label}</span>
-              {item.page === 'library' && libraryCount > 0 ? (
-                <span className="nav-badge">{libraryCount}</span>
-              ) : null}
-            </button>
-          );
-        })}
+        {PRIMARY_ITEMS.map(renderItem)}
+      </nav>
+
+      <div className="nav-divider" aria-hidden="true" />
+
+      <nav className="nav nav-secondary" aria-label="Help and settings">
+        {SECONDARY_ITEMS.map(renderItem)}
       </nav>
 
       <div className="sidebar-spacer" />
@@ -115,6 +140,25 @@ export function Sidebar({
           </p>
         )}
       </section>
+
+      <button
+        type="button"
+        className="sidebar-account"
+        onClick={() => onNavigate('settings')}
+        aria-label={user ? `Account and settings: ${displayName}` : 'Account and settings'}
+      >
+        <span className="sidebar-account-avatar" aria-hidden="true">
+          {user?.picture ? (
+            <img src={user.picture} alt="" referrerPolicy="no-referrer" />
+          ) : (
+            (user ? displayName : '?').slice(0, 1).toUpperCase()
+          )}
+        </span>
+        <span className="sidebar-account-copy">
+          <strong>{user ? displayName : 'Not signed in'}</strong>
+          <span>{user ? 'Signed in with Freebuff' : 'Sign in from Settings'}</span>
+        </span>
+      </button>
 
       <div className="sidebar-foot">
         <span className="foot-dot" aria-hidden="true" />

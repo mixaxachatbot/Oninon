@@ -14,6 +14,7 @@ import {
   Play,
   RotateCcw,
   Save,
+  Share2,
   SlidersHorizontal,
   Sparkles,
   Upload,
@@ -34,6 +35,8 @@ import {
 import { PALETTES } from '../data/palettes';
 import { effectCount, QUALITY_LABELS, startTimeForScene } from '../lib/scene';
 import { isDesktopApp } from '../lib/bridge';
+import { shareCommunityScene } from '../lib/api';
+import { useAccount } from '../state/AccountContext';
 import { useLibrary } from '../state/LibraryContext';
 import { useToast } from '../state/ToastContext';
 import { SceneCanvas, type SceneCanvasHandle } from '../components/SceneCanvas';
@@ -101,11 +104,45 @@ export function StudioPage({
   onExport,
 }: StudioPageProps) {
   const { assets, assetUrls, settings, updateSettings, addFiles } = useLibrary();
+  const { user, available: signInAvailable } = useAccount();
   const pushToast = useToast();
   const previewRef = useRef<SceneCanvasHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [playing, setPlaying] = useState(draft.animated !== false);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [sharing, setSharing] = useState(false);
+
+  const handleShare = async () => {
+    if (sharing) return;
+    if (!user) {
+      pushToast({
+        kind: 'info',
+        title: 'Sign in to share',
+        detail: signInAvailable
+          ? 'Open Settings → Account and sign in with Freebuff (Google or GitHub), then press Share again.'
+          : 'Sharing works in the hosted web app. Sign in there with Google or GitHub, then press Share.',
+      });
+      return;
+    }
+    setSharing(true);
+    try {
+      const scene = { ...draft, name: draft.name.trim() || 'Untitled scene' };
+      await shareCommunityScene(scene, user);
+      pushToast({
+        kind: 'success',
+        title: 'Shared to Community',
+        detail: `"${scene.name}" is now in the Community tab for everyone.`,
+      });
+    } catch (error) {
+      pushToast({
+        kind: 'error',
+        title: 'Could not share scene',
+        detail: error instanceof Error ? error.message : 'Try again in a moment.',
+      });
+    } finally {
+      setSharing(false);
+    }
+  };
 
   // Each time a different scene opens, start moving only if that scene is animated.
   useEffect(() => {
@@ -261,6 +298,20 @@ export function StudioPage({
               Reset
             </button>
           ) : null}
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => void handleShare()}
+            disabled={sharing}
+            title="Share this scene in the Community"
+          >
+            {sharing ? (
+              <LoaderCircle size={15} className="spin" aria-hidden="true" />
+            ) : (
+              <Share2 size={15} aria-hidden="true" />
+            )}
+            {sharing ? 'Sharing…' : 'Share'}
+          </button>
           <button
             type="button"
             className="btn btn-secondary"

@@ -35,7 +35,12 @@ export interface LibraryValue {
   updateSettings: (patch: Partial<Settings>) => Promise<void>;
 }
 
-const DEFAULT_SETTINGS: Settings = { mode: 'live', quality: 1440 };
+const DEFAULT_SETTINGS: Settings = {
+  mode: 'live',
+  quality: 1440,
+  musicEnabled: false,
+  musicVolume: 0.4,
+};
 const LibraryContext = createContext<LibraryValue | null>(null);
 
 export function useLibrary(): LibraryValue {
@@ -82,7 +87,16 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
             ? storedSettings.quality
             : DEFAULT_SETTINGS.quality;
         const mode = storedSettings.mode === 'still' ? 'still' : 'live';
-        setSettings({ mode, quality });
+        const musicVolume =
+          typeof storedSettings.musicVolume === 'number' && Number.isFinite(storedSettings.musicVolume)
+            ? Math.min(1, Math.max(0, storedSettings.musicVolume))
+            : DEFAULT_SETTINGS.musicVolume;
+        setSettings({
+          mode,
+          quality,
+          musicEnabled: storedSettings.musicEnabled === true,
+          musicVolume,
+        });
       } catch (error) {
         console.error('Could not load the local library', error);
         pushToast({

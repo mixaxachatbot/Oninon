@@ -21,6 +21,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "icons": "node scripts/make-icons.mjs",
+    "worker:build": "node scripts/build-worker.mjs",
     "dist": "npm run build && electron-builder --publish never",
     "dist:linux": "npm run build && electron-builder --linux --publish never",
     "dist:chromebook": "npm run build && electron-builder --linux deb --publish never --config.artifactName='oninon-${version}-chromebook-${arch}.${ext}'",
@@ -28,6 +29,7 @@
     "dist:mac": "npm run build && electron-builder --mac --publish never"
   },
   "dependencies": {
+    "@freebuff/auth": "^0.1.0",
     "koffi": "^3.5.0"
   },
   "devDependencies": {
@@ -40,6 +42,7 @@
     "cross-env": "^10.1.0",
     "electron": "^45.8.1",
     "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
     "idb": "^8.0.4",
     "lucide-react": "^1.94.0",
     "png-to-ico": "^3.0.2",

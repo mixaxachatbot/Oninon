@@ -172,7 +172,10 @@ export const SceneCanvas = forwardRef<SceneCanvasHandle, SceneCanvasProps>(
         raf = requestAnimationFrame(tick);
         if (!visibleRef.current) return;
         const interval = 1000 / Math.max(1, Math.min(60, fpsRef.current));
-        const ready = needsPaintRef.current || (playingRef.current && now - lastPaintRef.current >= interval);
+        // Small tolerance: 60 Hz displays often report timestamps a hair under 16.67 ms apart.
+        // Without it every second frame would be skipped and animation would drop to 30 FPS.
+        const tolerance = Math.min(2, interval * 0.2);
+        const ready = needsPaintRef.current || (playingRef.current && now - lastPaintRef.current >= interval - tolerance);
         if (!ready) return;
         if (playingRef.current) {
           const delta = lastPaintRef.current > 0 ? Math.min((now - lastPaintRef.current) / 1000, 0.1) : 0;

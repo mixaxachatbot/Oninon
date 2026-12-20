@@ -120,6 +120,22 @@ export interface Asset {
 export interface Settings {
   mode: WallpaperMode;
   quality: Quality;
+  /** Background music is off by default. */
+  musicEnabled: boolean;
+  /** 0..1 */
+  musicVolume: number;
+}
+
+export interface CommunityItem {
+  id: string;
+  name: string;
+  tagline: string;
+  category: string;
+  author: string;
+  authorPicture: string | null;
+  likes: number;
+  createdAt: number;
+  scene: Scene;
 }
 
 export interface WallpaperState {

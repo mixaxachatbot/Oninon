@@ -60,8 +60,9 @@ export function LiveWallpaper() {
   }
   if (!payload) return null;
 
+  // Cap the backing resolution so the desktop layer keeps a steady 60 FPS on 4K screens.
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const renderWidth = Math.min(2560, Math.max(960, Math.round(size.width * dpr)));
+  const renderWidth = Math.min(1920, Math.max(960, Math.round(size.width * dpr)));
   const aspect = size.width / size.height;
 
   return (

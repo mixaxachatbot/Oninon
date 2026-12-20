@@ -57,8 +57,22 @@ Oninon updates itself. You do not need to open the releases page again after the
   - Uploaded images can be set directly as still wallpapers or opened in the Studio as a backdrop.
   - Saved scenes with live thumbnails: open them in the Studio to rename or change them, apply them straight from the Library, or delete with confirmation. Deleting an upload warns you when a saved scene uses it and shows that scene falling back to its gradient.
 - **Live desktop** — a click-through, borderless animated wallpaper that sits on the desktop layer, with live editing preview using the exact same renderer.
+- **60 FPS wallpapers** — the live desktop window and the Studio preview render at 60 frames per second. The frame timer allows for small 60 Hz jitter so no second frame is skipped, and the live window backing resolution is capped at 1920 px wide so 4K screens stay smooth. Gallery cards animate only while they are on screen.
 - **Still wallpapers** — apply or export as PNG at Full HD (1920 × 1080), QHD (2560 × 1440) or 4K (3840 × 2160).
-- **Local-first** — scenes, uploads and settings are stored in IndexedDB on your computer. No account, no server, no telemetry.
+- **Settings tab** — account card, default wallpaper mode and size, background music switch and volume, a 60 FPS note, app version, and a button to replay the introduction.
+- **Background music** — a soft ambient pad generated live with Web Audio (no audio files to download). It is **off by default** and starts only when you switch it on in Settings.
+- **Introduction** — a short tour shows on first launch and explains Explore, Studio, Library, Community, Errors and Settings. Replay it any time from Settings.
+- **Community wallpapers tab** — scenes shared by other users, with Animated/Still filters, like buttons, and *Open in Studio* to copy a scene and edit it. Share your own scene from the Studio with the **Share** button.
+- **Errors tab and Oninon Helper** — send an error report (app version, platform, current page and the latest saved errors are attached for you), see the errors saved on this device, and ask Oninon Helper for steps. Oninon Helper is a built-in assistant: it runs on your device, works offline, reads your recent error log, and gives numbered fixes. It is not a cloud AI and sends nothing anywhere.
+- **Local-first** — scenes, uploads and settings are stored in IndexedDB on your computer. No telemetry.
+
+## Account and Community
+
+- **Sign in with Freebuff** — in Settings → Account press *Sign in with Freebuff*. The next screen lets you choose **Google**, **GitHub** or Apple. Sign-in uses OpenID Connect (authorization code + PKCE); Oninon never sees your Google or GitHub password. Oninon only stores your name, email and picture to show who shared a scene.
+- **Where sign-in works** — accounts need a secure browser session, so sign-in works on the hosted web app: [backround-maker-u9pzqx.freebuff.site](https://backround-maker-u9pzqx.freebuff.site). The desktop app and the GitHub Pages copy can browse Community scenes and like them, but to share a scene, sign in on the hosted site.
+- **Sharing** — open a scene in the Studio and press **Share** (signed in). Only the scene name, colours, style, effects and setup are shared. Uploaded pictures are never shared. Each user can share up to 10 scenes per hour.
+- **Likes** — each browser can like a scene once; the count is stored on the server.
+- **Backend** — the hosted worker lives in `worker/index.js` and runs on Freebuff Sites with a D1 database (`env.DB`) and Freebuff Auth (`@freebuff/auth`). It serves `/api/community`, `/api/community/like`, `/api/errors`, `/api/health` and the `/auth/freebuff/*` routes, and creates its tables and four starter scenes on first use.
 
 ## Platform support
 
@@ -123,6 +137,7 @@ npm run dev:web    # browser-only preview on http://localhost:3000
 npm run typecheck
 npm test
 npm run build      # TypeScript check + production web bundle
+npm run worker:build   # bundle worker/index.js to freebuff-sites-build/worker.js
 ```
 
 The first Electron launch downloads the Electron binary automatically if it is missing. If your npm setup blocks the download, run `node node_modules/electron/install.js` once.
@@ -167,23 +182,26 @@ electron/
     windowsLive.cjs     Win32 WorkerW attach / detach via koffi
 src/
   data/                 Presets (41 scenes) and palettes
-  lib/                  Renderer, backdrop styles, scene validation, PNG export, uploads, IndexedDB, bridge
-  state/                Library + toast contexts
-  components/           SceneCanvas, Sidebar, Controls, cards, dialogs, Logo
-  pages/                Explore, Studio, Library
+  lib/                  Renderer, backdrop styles, scene validation, PNG export, uploads, IndexedDB, bridge, music, API client, error log, helper
+  state/                Library, toast and account contexts
+  components/           SceneCanvas, Sidebar, Controls, cards, dialogs, Intro tour, Logo
+  pages/                Explore, Community, Studio, Library, Errors, Settings
   styles.css            Complete black-and-white UI theme, scroll reveal and motion
-tests/                  Vitest suites for presets, renderer, files, native scripts, live controller, main-process IPC and first launch
+tests/                  Vitest suites for presets, renderer, files, native scripts, live controller, main-process IPC, first launch and the error helper
 build/                  App icons and macOS entitlements
 public/                 Web app manifest, service worker and PWA icons
+worker/
+  index.js              Hosted Freebuff Sites worker: auth, community API, error reports, D1 schema
 scripts/make-icons.mjs  Icon generator (app icons and public/icons)
 scripts/sync-readme.mjs Rewrites the version line and version history in README.md for each release
+scripts/build-worker.mjs Bundles worker/index.js with esbuild for Freebuff Sites
 .github/workflows/      GitHub Actions build for Windows, macOS, Linux and Chromebook installers, README update, and publish of the web version to GitHub Pages
 ```
 
 ## Tests
 
 ```bash
-npm test          # 92 tests: scenes, renderer, uploads, native scripts, live controller, main-process IPC, first-launch greeting and auto-update
+npm test          # 97 tests: scenes, renderer, uploads, native scripts, live controller, main-process IPC, first-launch greeting, auto-update and the error helper
 npm run typecheck
 npm run build
 ```
@@ -207,7 +225,7 @@ Every release goes up by one patch number: `v1.0.1`, `v1.0.2`, `v1.0.3`, and so 
 
 ## Privacy
 
-Everything stays on your machine. Uploaded images and saved scenes are stored locally in the `oninon` IndexedDB database inside the app's user-data folder. The only network request the app makes is to GitHub: it reads the latest release and downloads the update file when a newer version exists. There is no telemetry and no account.
+Uploaded images and saved scenes are stored locally in the `oninon` IndexedDB database inside the app's user-data folder. On the desktop app, the app checks GitHub for releases, and the Community tab and error reports use the hosted Oninon worker at `backround-maker-u9pzqx.freebuff.site`. Nothing is uploaded unless you share a scene, send an error report, or sign in. Uploaded pictures are never shared with the Community. Error reports contain your message, details, app version, platform, page name and recent error text. Oninon Helper runs fully on your device and sends nothing. There is no telemetry.
 
 ## License
 

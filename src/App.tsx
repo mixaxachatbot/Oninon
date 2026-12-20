@@ -7,6 +7,7 @@ import {
   QUALITY_SIZES,
   cloneScene,
   createBlankScene,
+  createId,
   createSceneFromAsset,
   createSceneFromPreset,
   startTimeForScene,
@@ -18,9 +19,14 @@ import { useToast, type ToastKind } from './state/ToastContext';
 import { Sidebar, type Page } from './components/Sidebar';
 import { Logo } from './components/Logo';
 import { UpdateGate } from './components/UpdateGate';
+import { Intro, markIntroSeen, shouldShowIntro } from './components/Intro';
+import { applyMusic } from './lib/music';
 import { ExplorePage } from './pages/Explore';
 import { StudioPage } from './pages/Studio';
 import { LibraryPage } from './pages/Library';
+import { CommunityPage } from './pages/Community';
+import { ErrorsPage } from './pages/Errors';
+import { SettingsPage } from './pages/Settings';
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
@@ -48,12 +54,20 @@ function sceneContentKey(scene: Scene): string {
   });
 }
 
+const PAGES: Page[] = ['explore', 'community', 'studio', 'library', 'errors', 'settings'];
+
+function pageFromHash(): Page {
+  const hash = window.location.hash.replace(/^#\/?/, '').split('?')[0] as Page;
+  return PAGES.includes(hash) ? hash : 'explore';
+}
+
 export function App() {
   const library = useLibrary();
   const pushToast = useToast();
   const { ready, assets, scenes, assetUrls, settings, saveScene } = library;
 
-  const [page, setPage] = useState<Page>('explore');
+  const [page, setPage] = useState<Page>(pageFromHash);
+  const [introOpen, setIntroOpen] = useState(() => shouldShowIntro());
   const [draft, setDraft] = useState<Scene | null>(null);
   const [baseline, setBaseline] = useState<Scene | null>(null);
   const [savedId, setSavedId] = useState<string | null>(null);
@@ -154,7 +168,26 @@ export function App() {
 
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0 });
+    const wantedHash = page === 'explore' ? '' : `#${page}`;
+    if (window.location.hash !== wantedHash) {
+      window.history.replaceState(
+        null,
+        '',
+        page === 'explore' ? window.location.pathname + window.location.search : `#${page}`,
+      );
+    }
   }, [page]);
+
+  // Background music follows the saved setting. It is off until the user turns it on.
+  useEffect(() => {
+    if (!ready) return;
+    applyMusic(settings.musicEnabled, settings.musicVolume);
+  }, [ready, settings.musicEnabled, settings.musicVolume]);
+
+  const closeIntro = useCallback(() => {
+    setIntroOpen(false);
+    markIntroSeen();
+  }, []);
 
   // Scroll-linked motion: a thin progress bar plus a --scroll-y value for page parallax.
   useEffect(() => {
@@ -192,6 +225,11 @@ export function App() {
 
   const openPreset = useCallback(
     (preset: Scene) => startDraft(createSceneFromPreset(preset), null),
+    [startDraft],
+  );
+
+  const openCommunityScene = useCallback(
+    (scene: Scene) => startDraft({ ...cloneScene(scene), id: createId('scene') }, null),
     [startDraft],
   );
 
@@ -528,7 +566,17 @@ export function App() {
             onApplyAsset={(asset) => void handleApplyAsset(asset)}
           />
         ) : null}
+        {page === 'community' ? <CommunityPage onOpenScene={openCommunityScene} /> : null}
+        {page === 'errors' ? <ErrorsPage info={info} currentPage={page} /> : null}
+        {page === 'settings' ? (
+          <SettingsPage
+            info={info}
+            onShowIntro={() => setIntroOpen(true)}
+            onOpenErrors={() => setPage('errors')}
+          />
+        ) : null}
       </main>
+      <Intro open={introOpen} onClose={closeIntro} />
     </div>
   );
 }
