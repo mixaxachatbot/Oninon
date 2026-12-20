@@ -40,8 +40,8 @@ const SEED_ITEMS = [
   {
     id: 'seed-violet-ridges',
     author: 'Oninon team',
-    name: 'Violet Ridges',
-    tagline: 'Layered violet hills at dusk.',
+    name: 'Purple Hills',
+    tagline: 'Purple hills at night. It does not move.',
     category: 'Nature',
     likes: 12,
     scene: {
@@ -59,8 +59,8 @@ const SEED_ITEMS = [
   {
     id: 'seed-honey-fold',
     author: 'Oninon team',
-    name: 'Honey Fold',
-    tagline: 'Warm satin folds at rest.',
+    name: 'Orange Folds',
+    tagline: 'Orange folded cloth. It does not move.',
     category: 'Abstract',
     likes: 9,
     scene: {
@@ -78,8 +78,8 @@ const SEED_ITEMS = [
   {
     id: 'seed-midnight-aura',
     author: 'Oninon team',
-    name: 'Midnight Aura',
-    tagline: 'Silver light in a deep night sky.',
+    name: 'Silver Moon Glow',
+    tagline: 'Silver light in a dark night sky. It does not move.',
     category: 'Space',
     likes: 7,
     scene: {
@@ -97,8 +97,8 @@ const SEED_ITEMS = [
   {
     id: 'seed-northern-flow',
     author: 'Oninon team',
-    name: 'Northern Flow',
-    tagline: 'Green curtains over a quiet ridge.',
+    name: 'Green Sky Lights',
+    tagline: 'Green light moves in the night sky.',
     category: 'Nature',
     likes: 15,
     scene: {
@@ -274,6 +274,20 @@ async function ensureSchema(env) {
           )
           .run();
       }
+    }
+    // Keep the starter scenes on the current simple names.
+    for (const item of SEED_ITEMS) {
+      await db
+        .prepare(
+          `UPDATE community SET name = ?, tagline = ?, scene_json = ? WHERE id = ? AND owner = 'system'`,
+        )
+        .bind(
+          item.name,
+          item.tagline,
+          JSON.stringify({ ...item.scene, name: item.name, tagline: item.tagline, category: item.category }),
+          item.id,
+        )
+        .run();
     }
     schemaReady = true;
   }

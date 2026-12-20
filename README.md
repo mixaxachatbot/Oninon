@@ -45,7 +45,7 @@ Oninon updates itself. You do not need to open the releases page again after the
 
 ## Features
 
-- **41 built-in scenes** — 26 animated and 15 still. Thirteen backdrop styles drawn in code: Dunes, Peaks and lake, Silk ribbons, Colour bloom, Ocean horizon, Aurora sky, Eclipse disc, Contour map, Glass spheres, Swirl fan, Rolling hills, Satin folds and Colour aura, plus the classic Gradient scenes (Paper Moon and the original set). The 15 still scenes use quiet, high-detail designs (soft rolling hills with water, sculpted satin folds, colour auras, contour maps and glass spheres) with tiny grain and gentle light, made to sit on a desktop all day. Filter by category, by Animated / Still, or search by name.
+- **41 built-in scenes** — 26 animated and 15 still. Thirteen backdrop styles drawn in code: Dunes, Peaks and lake, Silk ribbons, Colour bloom, Ocean horizon, Aurora sky, Eclipse disc, Contour map, Glass spheres, Swirl fan, Rolling hills, Satin folds and Colour aura, plus the classic Gradient scenes. Every scene has a short, plain name and a one-line description (for example *Purple Hills* or *Blue Glass Balls*). The 15 still scenes use quiet, high-detail designs (soft rolling hills with water, sculpted satin folds, colour auras, contour maps and glass spheres) with tiny grain and gentle light, made to sit on a desktop all day. Filter by category, by Animated / Still, or search by name.
 - **Scroll motion** — the hero drifts and fades as you scroll, cards rise into view, and a thin progress bar tracks your place on the page.
 - **Studio editor**
   - Scene style picker (all 11 backdrop styles), gradient colors, 20 curated palettes and gradient angle.
