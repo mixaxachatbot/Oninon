@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import type { AppInfo, Asset, Scene, UpdateState, WallpaperState } from './types';
 import { PRESETS } from './data/presets';
@@ -12,22 +12,44 @@ import {
   createSceneFromPreset,
   startTimeForScene,
 } from './lib/scene';
-import { renderImageToDataURL, renderSceneToDataURL } from './lib/renderStill';
 import { sanitizeFileName } from './lib/files';
 import { useLibrary } from './state/LibraryContext';
 import { useToast, type ToastKind } from './state/ToastContext';
 import { Sidebar, type Page } from './components/Sidebar';
 import { Logo } from './components/Logo';
-import { UpdateGate } from './components/UpdateGate';
 import { Intro, markIntroSeen, shouldShowIntro } from './components/Intro';
 import { applyMusic } from './lib/music';
 import { applyTheme, watchSystemTheme } from './lib/theme';
 import { ExplorePage } from './pages/Explore';
-import { StudioPage } from './pages/Studio';
-import { LibraryPage } from './pages/Library';
-import { CommunityPage } from './pages/Community';
-import { ErrorsPage } from './pages/Errors';
-import { SettingsPage } from './pages/Settings';
+
+// Explore loads at once. The other pages load the first time the user opens them.
+const StudioPage = lazy(() =>
+  import('./pages/Studio').then((module) => ({ default: module.StudioPage })),
+);
+const LibraryPage = lazy(() =>
+  import('./pages/Library').then((module) => ({ default: module.LibraryPage })),
+);
+const CommunityPage = lazy(() =>
+  import('./pages/Community').then((module) => ({ default: module.CommunityPage })),
+);
+const ErrorsPage = lazy(() =>
+  import('./pages/Errors').then((module) => ({ default: module.ErrorsPage })),
+);
+const SettingsPage = lazy(() =>
+  import('./pages/Settings').then((module) => ({ default: module.SettingsPage })),
+);
+
+function PageLoading() {
+  return (
+    <div className="page-loading" role="status">
+      <Logo size={34} />
+      <span>
+        <LoaderCircle size={14} className="spin" aria-hidden="true" />
+        Opening…
+      </span>
+    </div>
+  );
+}
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
@@ -114,7 +136,8 @@ export function App() {
     };
   }, []);
 
-  // Desktop builds must pass the update check before anything else in the app is shown.
+  // Updates run in the background. The app shows at once; a ready update adds a Restart
+  // button in the sidebar, and it also installs when Oninon quits.
   useEffect(() => {
     if (!isDesktopApp) return;
     let active = true;
@@ -165,6 +188,15 @@ export function App() {
           message: "Can't reach the update server. Check your internet connection, then press Retry.",
         });
       });
+  }, []);
+
+  const restartUpdate = useCallback(() => {
+    void bridge
+      .restartUpdate()
+      .then((state) => {
+        if (state) setUpdate(state);
+      })
+      .catch(() => undefined);
   }, []);
 
   useEffect(() => {
@@ -321,6 +353,8 @@ export function App() {
         const mode = settings.mode;
         const [width, height] =
           mode === 'live' ? [1920, 1080] : QUALITY_SIZES[settings.quality];
+        // The scene renderer loads on demand, so Explore can paint before it is ready.
+        const { renderSceneToDataURL } = await import('./lib/renderStill');
         const pngDataUrl = await renderSceneToDataURL(
           scene,
           assetUrls,
@@ -396,6 +430,7 @@ export function App() {
       setApplyingKey(key);
       try {
         const [width, height] = QUALITY_SIZES[settings.quality];
+        const { renderImageToDataURL } = await import('./lib/renderStill');
         const pngDataUrl = await renderImageToDataURL(asset.dataUrl, width, height);
         const name = asset.name.replace(/\.[a-z0-9]{1,8}$/i, '').trim() || 'Uploaded image';
         const result = await bridge.applyWallpaper({ mode: 'still', pngDataUrl, name });
@@ -435,6 +470,7 @@ export function App() {
       setExporting(true);
       try {
         const [width, height] = QUALITY_SIZES[settings.quality];
+        const { renderSceneToDataURL } = await import('./lib/renderStill');
         const pngDataUrl = await renderSceneToDataURL(
           draft,
           assetUrls,
@@ -499,35 +535,9 @@ export function App() {
     }
   }, [pushToast]);
 
-  if (isDesktopApp && (!update || update.status !== 'current')) {
-    return (
-      <UpdateGate
-        state={
-          update ?? {
-            status: 'checking',
-            currentVersion: info?.version ?? '',
-            latestVersion: null,
-            progress: 0,
-            message: '',
-          }
-        }
-        onRetry={retryUpdate}
-      />
-    );
-  }
-
-  if (!ready) {
-    return (
-      <div className="app-loading">
-        <Logo size={58} />
-        <h1>Oninon</h1>
-        <p>
-          <LoaderCircle size={16} className="spin" aria-hidden="true" />
-          Opening your wallpaper studio…
-        </p>
-      </div>
-    );
-  }
+  // The first screen (Explore) shows before the local library finishes loading. Pages that
+  // read saved scenes, uploads or settings wait for it.
+  const pageNeedsLibrary = page === 'studio' || page === 'library' || page === 'settings';
 
   return (
     <div className="app-shell">
@@ -540,55 +550,66 @@ export function App() {
         onStopLive={() => void handleStopLive()}
         sceneCount={scenes.length}
         assetCount={assets.length}
+        update={update}
+        onRestartUpdate={restartUpdate}
+        onRetryUpdate={retryUpdate}
       />
       <main className="main-scroll" ref={mainRef}>
         <div className="scroll-progress" ref={progressRef} aria-hidden="true" />
-        {page === 'explore' ? (
-          <ExplorePage
-            applyingKey={applyingKey}
-            hasLibraryItems={scenes.length + assets.length > 0}
-            onOpenStudio={handleOpenStudio}
-            onCreateBlank={openBlank}
-            onCustomizePreset={openPreset}
-            onApplyPreset={handleApplyPreset}
-            onOpenLibrary={() => setPage('library')}
-          />
-        ) : null}
-        {page === 'studio' && draft ? (
-          <StudioPage
-            draft={draft}
-            baseline={baseline}
-            savedId={savedId}
-            dirty={dirty}
-            draftKey={draftKey}
-            applying={applyingKey === 'studio'}
-            exporting={exporting}
-            onUpdate={updateDraft}
-            onReset={handleReset}
-            onSave={() => void handleSave()}
-            onApply={handleApplyStudio}
-            onExport={(timeSeconds) => void handleExport(timeSeconds)}
-          />
-        ) : null}
-        {page === 'library' ? (
-          <LibraryPage
-            applyingKey={applyingKey}
-            onCreateBlank={openBlank}
-            onOpenScene={openSavedScene}
-            onUseAsset={openAssetInStudio}
-            onApplyScene={handleApplySavedScene}
-            onApplyAsset={(asset) => void handleApplyAsset(asset)}
-          />
-        ) : null}
-        {page === 'community' ? <CommunityPage onOpenScene={openCommunityScene} /> : null}
-        {page === 'errors' ? <ErrorsPage info={info} currentPage={page} /> : null}
-        {page === 'settings' ? (
-          <SettingsPage
-            info={info}
-            onShowIntro={() => setIntroOpen(true)}
-            onOpenErrors={() => setPage('errors')}
-          />
-        ) : null}
+        <Suspense fallback={<PageLoading />}>
+          {pageNeedsLibrary && !ready ? (
+            <PageLoading />
+          ) : (
+            <>
+              {page === 'explore' ? (
+                <ExplorePage
+                  applyingKey={applyingKey}
+                  hasLibraryItems={scenes.length + assets.length > 0}
+                  onOpenStudio={handleOpenStudio}
+                  onCreateBlank={openBlank}
+                  onCustomizePreset={openPreset}
+                  onApplyPreset={handleApplyPreset}
+                  onOpenLibrary={() => setPage('library')}
+                />
+              ) : null}
+              {page === 'studio' && draft ? (
+                <StudioPage
+                  draft={draft}
+                  baseline={baseline}
+                  savedId={savedId}
+                  dirty={dirty}
+                  draftKey={draftKey}
+                  applying={applyingKey === 'studio'}
+                  exporting={exporting}
+                  onUpdate={updateDraft}
+                  onReset={handleReset}
+                  onSave={() => void handleSave()}
+                  onApply={handleApplyStudio}
+                  onExport={(timeSeconds) => void handleExport(timeSeconds)}
+                />
+              ) : null}
+              {page === 'library' ? (
+                <LibraryPage
+                  applyingKey={applyingKey}
+                  onCreateBlank={openBlank}
+                  onOpenScene={openSavedScene}
+                  onUseAsset={openAssetInStudio}
+                  onApplyScene={handleApplySavedScene}
+                  onApplyAsset={(asset) => void handleApplyAsset(asset)}
+                />
+              ) : null}
+              {page === 'community' ? <CommunityPage onOpenScene={openCommunityScene} /> : null}
+              {page === 'errors' ? <ErrorsPage info={info} currentPage={page} /> : null}
+              {page === 'settings' ? (
+                <SettingsPage
+                  info={info}
+                  onShowIntro={() => setIntroOpen(true)}
+                  onOpenErrors={() => setPage('errors')}
+                />
+              ) : null}
+            </>
+          )}
+        </Suspense>
       </main>
       <Intro open={introOpen} onClose={closeIntro} />
     </div>

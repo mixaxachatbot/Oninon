@@ -311,6 +311,7 @@ describe('Electron main process wiring', () => {
         'export:image',
         'live:get-payload',
         'updates:get-state',
+        'updates:install',
         'updates:retry',
         'wallpaper:apply',
         'wallpaper:get-state',

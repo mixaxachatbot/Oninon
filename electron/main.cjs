@@ -47,10 +47,11 @@ function bootstrap() {
   let isQuitting = false;
   let wallpaperState = { live: false, mode: 'still', name: '' };
   let updates = null;
-  let updateRetryTimer = null;
+  let updateTimer = null;
   let originalWallpaper = '';
-  let restoreStarted = false;
+  let quitCleanupStarted = false;
   let desktopRestored = false;
+  let quitInstallDone = false;
   let signInPending = null;
 
   // The hosted Oninon worker handles sign-in (Sign in with Freebuff) and the community API.
@@ -344,29 +345,37 @@ function bootstrap() {
     return signInPending;
   }
 
-  // Never leave the update screen stuck on an error: try again by itself every 8 seconds.
-  function scheduleUpdateRetry(delay = 8000) {
-    if (updateRetryTimer || isQuitting) return;
-    updateRetryTimer = setTimeout(() => {
-      updateRetryTimer = null;
-      if (!isQuitting && app.isPackaged && updates) void runUpdateFlow();
+  // Updates never block the app. Re-check after an error, after a release finishes
+  // publishing, or every six hours in case a new version comes out while the app is open.
+  function scheduleUpdateCheck(delay) {
+    clearUpdateTimer();
+    if (isQuitting) return;
+    updateTimer = setTimeout(() => {
+      updateTimer = null;
+      if (!isQuitting && app.isPackaged && updates && mainWindow) void checkForUpdate();
     }, delay);
+    if (typeof updateTimer.unref === 'function') updateTimer.unref();
   }
 
-  function clearUpdateRetry() {
-    if (updateRetryTimer) {
-      clearTimeout(updateRetryTimer);
-      updateRetryTimer = null;
+  function clearUpdateTimer() {
+    if (updateTimer) {
+      clearTimeout(updateTimer);
+      updateTimer = null;
     }
   }
 
-  function updatesBlockUse() {
-    return Boolean(app.isPackaged && updates && updates.getState().status !== 'current');
+  // Check and download in the background. The window stays usable. The update installs
+  // later, when the user presses Restart or quits Oninon.
+  function checkForUpdate() {
+    if (!updates) return Promise.resolve(null);
+    clearUpdateTimer();
+    return updates.check();
   }
 
-  function runUpdateFlow() {
+  // Install a ready update now, then quit so the helper can swap the files and reopen.
+  function installUpdateNow() {
     if (!updates) return Promise.resolve(null);
-    return updates.run().then((state) => {
+    return updates.install({ relaunch: true }).then((state) => {
       if (state && state.status === 'installing') {
         setTimeout(() => {
           isQuitting = true;
@@ -676,7 +685,12 @@ function bootstrap() {
 
     ipcMain.handle('updates:retry', (event) => {
       if (!isMainSender(event)) return { ok: false, message: 'This request is not allowed.' };
-      return runUpdateFlow();
+      return checkForUpdate();
+    });
+
+    ipcMain.handle('updates:install', (event) => {
+      if (!isMainSender(event)) return { ok: false, message: 'This request is not allowed.' };
+      return installUpdateNow();
     });
 
     ipcMain.handle('auth:get-token', (event) => (isMainSender(event) ? readSessionToken() : null));
@@ -705,9 +719,6 @@ function bootstrap() {
     ipcMain.handle('wallpaper:apply', async (event, payload) => {
       if (!isMainSender(event)) {
         return { ok: false, message: 'This wallpaper request is not allowed.' };
-      }
-      if (updatesBlockUse()) {
-        return { ok: false, message: 'Oninon is updating. Wait for the update to finish.' };
       }
       try {
         if (!payload || typeof payload !== 'object') {
@@ -872,9 +883,6 @@ function bootstrap() {
       if (!isMainSender(event)) {
         return { ok: false, message: 'This request is not allowed.' };
       }
-      if (updatesBlockUse()) {
-        return { ok: false, message: 'Oninon is updating. Wait for the update to finish.' };
-      }
       try {
         const buffer = decodePngDataUrl(payload && payload.pngDataUrl);
         const suggestedName = exportFileName(payload && payload.suggestedName);
@@ -928,18 +936,27 @@ function bootstrap() {
   app.on('before-quit', (event) => {
     isQuitting = true;
     if (live) void live.stop(false);
+    // A ready update installs now, on quit, without reopening. The window is already closing.
+    const installPending = Boolean(
+      !quitInstallDone && app.isPackaged && updates && updates.canInstallOnQuit(),
+    );
     // Put the user's own wallpaper back instead of leaving Oninon's still fallback image.
-    if (process.platform === 'win32' && !desktopRestored) {
-      event.preventDefault();
-      if (restoreStarted) return;
-      restoreStarted = true;
-      void restoreOriginalWallpaper()
-        .catch(() => undefined)
-        .finally(() => {
-          desktopRestored = true;
-          app.quit();
-        });
-    }
+    const restorePending = process.platform === 'win32' && !desktopRestored;
+    if (!installPending && !restorePending) return;
+    event.preventDefault();
+    if (quitCleanupStarted) return;
+    quitCleanupStarted = true;
+    const installTask = installPending
+      ? Promise.resolve(updates.installOnQuit()).catch(() => undefined)
+      : Promise.resolve();
+    const restoreTask = restorePending
+      ? restoreOriginalWallpaper().catch(() => undefined)
+      : Promise.resolve();
+    void Promise.all([installTask, restoreTask]).finally(() => {
+      quitInstallDone = true;
+      desktopRestored = true;
+      app.quit();
+    });
   });
 
   app.on('window-all-closed', () => {
@@ -979,14 +996,15 @@ function bootstrap() {
         appImagePath: process.env.APPIMAGE || '',
         getRelaunch: () => Boolean(mainWindow && !mainWindow.isDestroyed()),
         onStateChange: (state) => {
-          if (state.status === 'error') scheduleUpdateRetry();
-          else if (state.status === 'current' && state.pendingRelease) {
-            // The newer version is still being released: keep the app usable and
-            // check again soon without a blocking screen.
-            clearUpdateRetry();
-            scheduleUpdateRetry(20000);
-          } else if (state.status === 'current' || state.status === 'installing') clearUpdateRetry();
           if (mainWindow && !mainWindow.isDestroyed()) {
+            if (state.status === 'error') scheduleUpdateCheck(5 * 60 * 1000);
+            else if (state.status === 'current' && state.pendingRelease) {
+              // The newer version is still being published: check again soon, quietly.
+              scheduleUpdateCheck(60 * 1000);
+            } else if (state.status === 'current') {
+              // Look for newer releases while the app stays open.
+              scheduleUpdateCheck(6 * 60 * 60 * 1000);
+            } else clearUpdateTimer();
             mainWindow.webContents.send('updates:state-changed', state);
           }
         },
@@ -1013,14 +1031,21 @@ function bootstrap() {
         // If the user opens Oninon now, the second-instance event creates the window.
         void updates
           .run()
-          .finally(() => {
-            clearUpdateRetry();
+          .catch(() => null)
+          .then((state) => {
+            // Keep a window open when the user opened Oninon during a plain check. When an
+            // update is installing, exit so the helper can swap the files.
+            if (mainWindow && !mainWindow.isDestroyed() && (!state || state.status !== 'installing')) {
+              return;
+            }
+            clearUpdateTimer();
             isQuitting = true;
             void repairStuckWindowsWallpaper().finally(() => app.quit());
           });
         return;
       }
 
+      // Open the window right away, then check and download updates in the background.
       createMainWindow();
       if (app.isPackaged) {
         registerAutoStart({
@@ -1029,7 +1054,7 @@ function bootstrap() {
           execPath: process.execPath,
           appImagePath: process.env.APPIMAGE || '',
         });
-        void runUpdateFlow();
+        void checkForUpdate();
       }
     })
     .catch((error) => {

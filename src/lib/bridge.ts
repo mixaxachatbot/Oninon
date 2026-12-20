@@ -102,6 +102,7 @@ function createWebBridge(): DesktopBridge {
     onStateChange: () => () => undefined,
     getUpdateState: async (): Promise<UpdateState> => currentUpdate,
     retryUpdate: async (): Promise<UpdateState> => currentUpdate,
+    restartUpdate: async (): Promise<UpdateState> => currentUpdate,
     onUpdateState: () => () => undefined,
   };
 }

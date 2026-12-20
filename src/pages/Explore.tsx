@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ImagePlus, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import { PRESETS } from '../data/presets';
 import { CATEGORIES, type Scene } from '../types';
+import { previewKey, readPreviewCache, writePreviewCache } from '../lib/previewCache';
 import { PresetCard } from '../components/PresetCard';
 import { Reveal } from '../components/Reveal';
 
@@ -40,6 +41,54 @@ export function ExplorePage({
   const [kind, setKind] = useState<Kind>('all');
   const [query, setQuery] = useState('');
   const normalizedQuery = query.trim().toLowerCase();
+  // Cached still previews let the first screen paint before the scene renderer loads.
+  // Missing previews are painted one by one in the background, so every card has a
+  // cached image on the next launch.
+  const [previews, setPreviews] = useState<Record<string, string>>({});
+  const previewsRef = useRef<Record<string, string>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer = 0;
+    let renderer: ((scene: Scene) => string) | null = null;
+
+    const step = async () => {
+      if (cancelled) return;
+      const preset = PRESETS.find((entry) => !previewsRef.current[previewKey(entry)]);
+      if (!preset) return;
+      try {
+        if (!renderer) {
+          const module = await import('../lib/previews');
+          renderer = module.renderPreviewDataUrl;
+        }
+        if (cancelled) return;
+        const key = previewKey(preset);
+        const dataUrl = renderer(preset);
+        previewsRef.current = { ...previewsRef.current, [key]: dataUrl };
+        setPreviews(previewsRef.current);
+        void writePreviewCache(key, dataUrl);
+      } catch {
+        // No canvas: cards keep their simple colour gradient.
+        return;
+      }
+      timer = window.setTimeout(() => void step(), 80);
+    };
+
+    const start = async () => {
+      const stored = await readPreviewCache();
+      if (cancelled) return;
+      if (Object.keys(stored).length > 0) {
+        previewsRef.current = { ...stored, ...previewsRef.current };
+        setPreviews(previewsRef.current);
+      }
+      timer = window.setTimeout(() => void step(), 120);
+    };
+    void start();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   const filtered = useMemo(() => {
     return PRESETS.filter((preset) => {
@@ -159,6 +208,7 @@ export function ExplorePage({
                 preset={preset}
                 index={PRESETS.indexOf(preset)}
                 applying={applyingKey === `preset:${preset.id}`}
+                previewSrc={previews[previewKey(preset)]}
                 onCustomize={onCustomizePreset}
                 onApply={onApplyPreset}
               />

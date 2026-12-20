@@ -8,10 +8,11 @@ import {
   Square,
   Users,
 } from 'lucide-react';
-import type { AppInfo, WallpaperState } from '../types';
+import type { AppInfo, UpdateState, WallpaperState } from '../types';
 import { platformLabel } from '../lib/bridge';
 import { useAccount } from '../state/AccountContext';
 import { Logo } from './Logo';
+import { UpdateNotice } from './UpdateNotice';
 
 export type Page = 'explore' | 'community' | 'studio' | 'library' | 'errors' | 'settings';
 
@@ -24,6 +25,9 @@ interface SidebarProps {
   onStopLive: () => void;
   sceneCount: number;
   assetCount: number;
+  update: UpdateState | null;
+  onRestartUpdate: () => void;
+  onRetryUpdate: () => void;
 }
 
 const PRIMARY_ITEMS: { page: Page; label: string; icon: typeof Compass }[] = [
@@ -47,6 +51,9 @@ export function Sidebar({
   onStopLive,
   sceneCount,
   assetCount,
+  update,
+  onRestartUpdate,
+  onRetryUpdate,
 }: SidebarProps) {
   const { user, displayName } = useAccount();
   const libraryCount = sceneCount + assetCount;
@@ -94,6 +101,8 @@ export function Sidebar({
       </nav>
 
       <div className="sidebar-spacer" />
+
+      <UpdateNotice state={update} onRestart={onRestartUpdate} onRetry={onRetryUpdate} />
 
       <section className={`desktop-card${liveState.live ? ' is-live' : ''}`} aria-label="Desktop status">
         <div className="desktop-card-head">

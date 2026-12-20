@@ -15,6 +15,7 @@ const {
   isLoginLaunch,
   isReleaseReady,
   parseVersion,
+  prepareUpdate,
   registerAutoStart,
   selectAsset,
 } = require('../electron/updater.cjs');
@@ -241,7 +242,7 @@ describe('update downloads', () => {
   });
 });
 
-describe('forced update controller', () => {
+describe('background update controller', () => {
   it('reports current when the installed version is the latest release', async () => {
     const states: Array<Record<string, unknown>> = [];
     const controller = createUpdateController({
@@ -515,6 +516,119 @@ describe('forced update controller', () => {
     expect(final.status).toBe('error');
     expect(final.message).toContain('downloaded, but it could not be installed');
     expect(final.message).toContain('ditto failed');
+  });
+
+  it('prepares an update in the background and installs it only on request', async () => {
+    const dir = makeTempDir('background-ready');
+    const states: Array<Record<string, unknown>> = [];
+    const installed: Array<Record<string, unknown>> = [];
+    const prepared: Array<Record<string, unknown>> = [];
+    const fetchImpl = vi.fn(async (url: string) =>
+      url.includes('/releases/latest') ? releaseResponse('v1.0.1') : binaryResponse(),
+    );
+    const controller = createUpdateController({
+      currentVersion: VERSION,
+      platform: 'win32',
+      arch: 'x64',
+      userDataPath: dir,
+      fetchImpl,
+      prepareImpl: async (options: Record<string, unknown>) => {
+        prepared.push(options);
+        return { ready: true };
+      },
+      installImpl: async (options: Record<string, unknown>) => {
+        installed.push(options);
+        return { ok: true };
+      },
+      onStateChange: (state: Record<string, unknown>) => states.push(state),
+    });
+
+    const ready = await controller.check();
+    expect(ready.status).toBe('ready');
+    expect(ready.progress).toBe(1);
+    expect(installed).toHaveLength(0);
+    expect(prepared).toHaveLength(1);
+    expect(controller.canInstallOnQuit()).toBe(true);
+    expect([...new Set(states.map((state) => state.status))]).toEqual([
+      'checking',
+      'available',
+      'downloading',
+      'ready',
+    ]);
+
+    const restarted = await controller.install({ relaunch: true });
+    expect(restarted.status).toBe('installing');
+    expect(installed).toHaveLength(1);
+    expect(installed[0]).toMatchObject({ kind: 'nsis', version: '1.0.1', relaunch: true });
+    expect(installed[0].prepared).toEqual({ ready: true });
+    expect(controller.canInstallOnQuit()).toBe(false);
+  });
+
+  it('installs a ready update on quit without relaunching', async () => {
+    const dir = makeTempDir('background-quit');
+    const installed: Array<Record<string, unknown>> = [];
+    const controller = createUpdateController({
+      currentVersion: VERSION,
+      platform: 'darwin',
+      arch: 'arm64',
+      userDataPath: dir,
+      fetchImpl: async (url: string) =>
+        url.includes('/releases/latest') ? releaseResponse('v1.0.1') : binaryResponse(),
+      prepareImpl: async () => ({ newApp: '/tmp/oninon.app' }),
+      installImpl: async (options: Record<string, unknown>) => {
+        installed.push(options);
+        return { ok: true };
+      },
+    });
+    expect(await controller.installOnQuit()).toBeNull();
+    const ready = await controller.check();
+    expect(ready.status).toBe('ready');
+    expect(installed).toHaveLength(0);
+
+    const final = await controller.installOnQuit();
+    expect(final).toMatchObject({ status: 'installing', progress: 1 });
+    expect(installed).toHaveLength(1);
+    expect(installed[0]).toMatchObject({
+      kind: 'mac-zip',
+      relaunch: false,
+      prepared: { newApp: '/tmp/oninon.app' },
+    });
+    expect(final.message).toContain('next time');
+  });
+
+  it('reports a prepare error but keeps the app usable', async () => {
+    const controller = createUpdateController({
+      currentVersion: VERSION,
+      platform: 'darwin',
+      arch: 'arm64',
+      userDataPath: makeTempDir('background-prepare-fail'),
+      fetchImpl: async (url: string) =>
+        url.includes('/releases/latest') ? releaseResponse('v1.0.1') : binaryResponse(),
+      prepareImpl: async () => {
+        throw new Error('ditto failed');
+      },
+    });
+    const final = await controller.check();
+    expect(final.status).toBe('error');
+    expect(final.message).toContain('could not be prepared');
+    expect(final.message).toContain('ditto failed');
+    expect(controller.canInstallOnQuit()).toBe(false);
+  });
+
+  it('unpacks a Windows .rar archive ahead of time', async () => {
+    const dir = makeTempDir('prepare-rar');
+    const filePath = path.join(dir, 'oninon-1.0.1-win-x64.rar');
+    const prepared = await prepareUpdate({
+      kind: 'rar',
+      filePath,
+      extractImpl: async (_file: string, target: string) => {
+        fs.mkdirSync(target, { recursive: true });
+        fs.writeFileSync(path.join(target, 'oninon.exe'), 'new-oninon');
+        return target;
+      },
+    });
+    expect(prepared.extractDir).toBe(`${filePath}.extracted`);
+    expect(prepared.extractedExe).toBe(path.join(`${filePath}.extracted`, 'oninon.exe'));
   });
 
   it('does not touch the network when updates are disabled (dev and tests)', async () => {

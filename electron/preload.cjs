@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('oninon', {
   getAuthToken: () => ipcRenderer.invoke('auth:get-token'),
   getUpdateState: () => ipcRenderer.invoke('updates:get-state'),
   retryUpdate: () => ipcRenderer.invoke('updates:retry'),
+  restartUpdate: () => ipcRenderer.invoke('updates:install'),
   onUpdateState: (callback) => {
     if (typeof callback !== 'function') return () => undefined;
     const listener = (_event, state) => {

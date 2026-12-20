@@ -1,29 +1,92 @@
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { LoaderCircle, MonitorPlay, SlidersHorizontal } from 'lucide-react';
 import type { Scene } from '../types';
 import { startTimeForScene } from '../lib/scene';
-import { SceneCanvas } from './SceneCanvas';
+
+// The scene renderer is large. It loads only after the cached previews paint, and only
+// when a card is on screen.
+const SceneCanvas = lazy(() =>
+  import('./SceneCanvas').then((module) => ({ default: module.SceneCanvas })),
+);
 
 interface PresetCardProps {
   preset: Scene;
   index?: number;
   applying: boolean;
+  previewSrc?: string;
   onCustomize: (preset: Scene) => void;
   onApply: (preset: Scene) => void;
 }
 
-export function PresetCard({ preset, index, applying, onCustomize, onApply }: PresetCardProps) {
+export function PresetCard({
+  preset,
+  index,
+  applying,
+  previewSrc,
+  onCustomize,
+  onApply,
+}: PresetCardProps) {
   const animated = preset.animated !== false;
+  const previewRef = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  const [idle, setIdle] = useState(false);
+  const fallback = `linear-gradient(${preset.angle || 140}deg, ${preset.colors[0]}, ${preset.colors[1]} 55%, ${preset.colors[2]})`;
+
+  // Only cards on screen animate or paint a missing preview.
+  useEffect(() => {
+    const element = previewRef.current;
+    if (!element) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setVisible(true);
+      return;
+    }
+    const scroller = element.closest('.main-scroll');
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) setVisible(entry.isIntersecting);
+      },
+      {
+        root: scroller instanceof Element ? scroller : null,
+        rootMargin: '120px 0px',
+        threshold: 0.01,
+      },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  // Let cached still previews paint first. Live animation starts after a short pause.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setIdle(true), 350);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const showLive = animated && visible && idle;
+
   return (
     <article className="preset-card">
-      <div className="card-preview">
-        <SceneCanvas
-          scene={preset}
-          playing={animated}
-          fps={24}
-          renderWidth={480}
-          initialTime={startTimeForScene(preset)}
-          className="card-canvas"
-        />
+      <div className="card-preview" ref={previewRef} style={{ background: fallback }}>
+        {previewSrc ? (
+          <img
+            className="card-canvas card-preview-image"
+            src={previewSrc}
+            alt=""
+            draggable={false}
+          />
+        ) : null}
+        {showLive ? (
+          <Suspense fallback={null}>
+            <SceneCanvas
+              scene={preset}
+              playing
+              fps={24}
+              renderWidth={480}
+              initialTime={startTimeForScene(preset)}
+              className="card-canvas card-canvas-live"
+            />
+          </Suspense>
+        ) : null}
         <div className={`card-badge${animated ? '' : ' card-badge-still'}`}>
           {animated ? <span className="badge-dot" aria-hidden="true" /> : null}
           {animated ? 'ANIMATED' : 'STILL'}

@@ -196,7 +196,14 @@ export interface ApplyWallpaperPayload {
   name: string;
 }
 
-export type UpdateStatus = 'checking' | 'current' | 'available' | 'downloading' | 'installing' | 'error';
+export type UpdateStatus =
+  | 'checking'
+  | 'current'
+  | 'available'
+  | 'downloading'
+  | 'ready'
+  | 'installing'
+  | 'error';
 
 export interface UpdateState {
   status: UpdateStatus;
@@ -219,5 +226,6 @@ export interface DesktopBridge {
   onStateChange: (callback: (state: WallpaperState) => void) => () => void;
   getUpdateState: () => Promise<UpdateState>;
   retryUpdate: () => Promise<UpdateState | null>;
+  restartUpdate: () => Promise<UpdateState | null>;
   onUpdateState: (callback: (state: UpdateState) => void) => () => void;
 }

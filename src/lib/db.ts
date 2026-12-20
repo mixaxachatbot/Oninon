@@ -5,10 +5,11 @@ interface OninonDatabase extends DBSchema {
   assets: { key: string; value: Asset };
   scenes: { key: string; value: Scene };
   meta: { key: string; value: unknown };
+  previews: { key: string; value: string };
 }
 
 const DB_NAME = 'oninon';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let databasePromise: Promise<IDBPDatabase<OninonDatabase>> | null = null;
 
@@ -24,6 +25,9 @@ function getDatabase(): Promise<IDBPDatabase<OninonDatabase>> {
         }
         if (!database.objectStoreNames.contains('meta')) {
           database.createObjectStore('meta');
+        }
+        if (!database.objectStoreNames.contains('previews')) {
+          database.createObjectStore('previews');
         }
       },
     });
@@ -82,4 +86,25 @@ export async function loadSettings(): Promise<Partial<Settings>> {
 export async function storeSettings(settings: Settings): Promise<void> {
   const database = await getDatabase();
   await database.put('meta', settings, 'settings');
+}
+
+/** Cached preview images for scene cards, keyed by the scene look. */
+export async function loadPreviews(): Promise<Record<string, string>> {
+  const database = await getDatabase();
+  const [keys, values] = await Promise.all([
+    database.getAllKeys('previews'),
+    database.getAll('previews'),
+  ]);
+  const map: Record<string, string> = {};
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index];
+    const value = values[index];
+    if (typeof key === 'string' && typeof value === 'string') map[key] = value;
+  }
+  return map;
+}
+
+export async function storePreview(key: string, dataUrl: string): Promise<void> {
+  const database = await getDatabase();
+  await database.put('previews', dataUrl, key);
 }

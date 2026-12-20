@@ -1,12 +1,12 @@
 'use strict';
 
 /**
- * Forced auto-update for the packaged desktop app.
+ * Background auto-update for the packaged desktop app.
  *
- * On every normal start the app asks GitHub for the latest release. If that release is
- * newer, Oninon downloads it, installs it without any prompt and restarts. The renderer
- * stays on a blocking update screen until the app is current again. A hidden login start
- * (`--background-update`) does the same work before the user opens the app.
+ * On a normal start the app opens at once and asks GitHub for the latest release in the
+ * background. If that release is newer, Oninon downloads and unpacks it quietly and waits.
+ * The update installs when the user presses Restart or quits the app. A hidden login start
+ * (`--background-update`) checks, downloads and installs without opening a window.
  */
 
 const fs = require('fs');
@@ -351,6 +351,47 @@ async function findOninonExe(root) {
 }
 
 /**
+ * Unpack a downloaded update ahead of time, so installing later (on quit or on Restart)
+ * is only a quick file swap. Installers that need no unpacking return null.
+ */
+async function prepareUpdate(options) {
+  const { kind, filePath, extractImpl = extractWindowsRar } = options;
+
+  if (kind === 'rar') {
+    const extractDir = `${filePath}.extracted`;
+    await extractImpl(filePath, extractDir);
+    const extractedExe = await findOninonExe(extractDir);
+    if (!extractedExe) throw new Error('The update file did not contain the Oninon app.');
+    return { extractDir, extractedExe };
+  }
+
+  if (kind === 'mac-zip') {
+    const extractDir = `${filePath}.extracted`;
+    await fsp.rm(extractDir, { recursive: true, force: true });
+    await fsp.mkdir(extractDir, { recursive: true });
+    await runCommand('ditto', ['-x', '-k', filePath, extractDir]);
+    const entries = await fsp.readdir(extractDir);
+    const appEntry = entries.find((entry) => entry.endsWith('.app'));
+    if (!appEntry) throw new Error('The update file did not contain the Oninon app.');
+    return { extractDir, newApp: path.join(extractDir, appEntry) };
+  }
+
+  if (kind === 'deb') {
+    const extractDir = `${filePath}.extracted`;
+    await fsp.rm(extractDir, { recursive: true, force: true });
+    await fsp.mkdir(extractDir, { recursive: true });
+    await runCommand('dpkg-deb', ['-x', filePath, extractDir]);
+    const executable = await findPackageExecutable(extractDir);
+    if (!executable) throw new Error('The update package did not contain the Oninon app.');
+    await fsp.chmod(executable, 0o755).catch(() => undefined);
+    return { extractDir, executable };
+  }
+
+  // The NSIS setup and the AppImage are ready to install as downloaded.
+  return null;
+}
+
+/**
  * Install a downloaded update for the current platform, without any user prompt.
  * The heavy work runs from a detached helper so it can finish after this process exits.
  */
@@ -364,14 +405,15 @@ async function installUpdate(options) {
     spawnImpl = spawn,
     pid = process.pid,
     extractImpl = extractWindowsRar,
+    prepared = null,
   } = options;
 
   if (kind === 'rar') {
     // Windows updates are portable .rar archives. Extract the new version, then wait for
     // this app to exit, copy the new files into the current app folder and open it again.
-    const extractDir = `${filePath}.extracted`;
-    await extractImpl(filePath, extractDir);
-    const extractedExe = await findOninonExe(extractDir);
+    const ready = prepared && prepared.extractDir ? prepared : await prepareUpdate({ kind, filePath, extractImpl });
+    const extractDir = ready.extractDir;
+    const extractedExe = ready.extractedExe || (await findOninonExe(extractDir));
     if (!extractedExe) throw new Error('The update file did not contain the Oninon app.');
     const appDir = path.dirname(executablePath || extractedExe);
     const targetExe = executablePath || extractedExe;
@@ -417,14 +459,8 @@ async function installUpdate(options) {
   }
 
   if (kind === 'mac-zip') {
-    const extractDir = `${filePath}.extracted`;
-    await fsp.rm(extractDir, { recursive: true, force: true });
-    await fsp.mkdir(extractDir, { recursive: true });
-    await runCommand('ditto', ['-x', '-k', filePath, extractDir]);
-    const entries = await fsp.readdir(extractDir);
-    const appEntry = entries.find((entry) => entry.endsWith('.app'));
-    if (!appEntry) throw new Error('The update file did not contain the Oninon app.');
-    const newApp = path.join(extractDir, appEntry);
+    const ready = prepared && prepared.newApp ? prepared : await prepareUpdate({ kind, filePath });
+    const newApp = ready.newApp;
     const targetApp = path.resolve(path.dirname(executablePath), '..', '..');
     const script = [
       `while kill -0 ${pid} 2>/dev/null; do sleep 0.2; done`,
@@ -468,13 +504,8 @@ async function installUpdate(options) {
   }
 
   if (kind === 'deb') {
-    const extractDir = `${filePath}.extracted`;
-    await fsp.rm(extractDir, { recursive: true, force: true });
-    await fsp.mkdir(extractDir, { recursive: true });
-    await runCommand('dpkg-deb', ['-x', filePath, extractDir]);
-    const executable = await findPackageExecutable(extractDir);
-    if (!executable) throw new Error('The update package did not contain the Oninon app.');
-    await fsp.chmod(executable, 0o755).catch(() => undefined);
+    const ready = prepared && prepared.executable ? prepared : await prepareUpdate({ kind, filePath });
+    const executable = ready.executable;
     if (relaunch) {
       // Wait two seconds so the old process exits first and the single-instance lock is free.
       const child = spawnImpl('/bin/sh', ['-c', 'sleep 2; exec "$@"', 'sh', executable], {
@@ -503,6 +534,7 @@ function createUpdateController(options) {
     fetchImpl,
     spawnImpl,
     installImpl,
+    prepareImpl,
     onStateChange,
     enabled = true,
   } = options;
@@ -516,6 +548,9 @@ function createUpdateController(options) {
     message: '',
   };
   let task = null;
+  let installTask = null;
+  // Set by check() once the download is unpacked and ready to install.
+  let pendingInstall = null;
 
   function setState(patch) {
     state = { ...state, ...patch };
@@ -533,10 +568,11 @@ function createUpdateController(options) {
     return state;
   }
 
-  async function runInternal() {
+  async function runInternal(mode = 'install') {
     if (!enabled) return getState();
+    if (state.status === 'installing' || state.status === 'ready') return getState();
     // While a newer version is still marked Working the app stays usable. Check again
-    // quietly (no blocking update screen) until the release is fully published.
+    // quietly until the release is fully published.
     const quiet = state.status === 'current' && Boolean(state.pendingRelease);
     if (!quiet) {
       setState({
@@ -607,7 +643,7 @@ function createUpdateController(options) {
       latestVersion,
       progress: 0.02,
       pendingRelease: false,
-      message: `Oninon ${latestVersion} is ready. The update starts on its own.`,
+      message: `Downloading Oninon ${latestVersion} in the background…`,
     });
 
     try {
@@ -632,6 +668,44 @@ function createUpdateController(options) {
               message: `Downloading Oninon ${latestVersion}… ${Math.round(fraction * 100)}%`,
             });
           },
+        });
+      }
+
+      if (mode === 'prepare') {
+        // The window stays open. Unpack the update now so Restart and quit only need a
+        // quick file swap later.
+        setState({
+          status: 'downloading',
+          progress: 0.92,
+          message: `Getting Oninon ${latestVersion} ready…`,
+        });
+        let prepared = null;
+        try {
+          prepared = await (typeof prepareImpl === 'function' ? prepareImpl : prepareUpdate)({
+            kind,
+            filePath,
+            version: latestVersion,
+            platform,
+            arch,
+            executablePath,
+            appImagePath,
+            spawnImpl,
+          });
+        } catch (error) {
+          const reason = error && error.message ? String(error.message).slice(0, 140) : 'unknown error';
+          return setState({
+            status: 'error',
+            progress: 0,
+            message: `Oninon ${latestVersion} downloaded, but it could not be prepared: ${reason}. Press Retry.`,
+          });
+        }
+        pendingInstall = { kind, filePath, version: latestVersion, prepared };
+        return setState({
+          status: 'ready',
+          latestVersion,
+          progress: 1,
+          pendingRelease: false,
+          message: `Oninon ${latestVersion} is ready. Press Restart to install it now, or it installs when you quit.`,
         });
       }
 
@@ -668,16 +742,85 @@ function createUpdateController(options) {
     }
   }
 
-  /** Check, download and install. Starts once at a time. */
-  function run() {
+  async function installInternal(relaunch) {
+    if (!pendingInstall) return getState();
+    if (installTask) return installTask;
+    const target = pendingInstall;
+    setState({ status: 'installing', progress: 0.98, message: `Installing Oninon ${target.version}…` });
+    installTask = (async () => {
+      try {
+        const installer = typeof installImpl === 'function' ? installImpl : installUpdate;
+        await installer({
+          kind: target.kind,
+          filePath: target.filePath,
+          version: target.version,
+          relaunch: Boolean(relaunch),
+          platform,
+          arch,
+          executablePath,
+          appImagePath,
+          spawnImpl,
+          prepared: target.prepared || null,
+        });
+      } catch (error) {
+        // The download worked, so do not call this an offline problem.
+        const reason = error && error.message ? String(error.message).slice(0, 140) : 'unknown error';
+        return setState({
+          status: 'error',
+          progress: 0,
+          message: `Oninon ${target.version} downloaded, but it could not be installed: ${reason}. Press Retry.`,
+        });
+      }
+      pendingInstall = null;
+      return setState({
+        status: 'installing',
+        progress: 1,
+        pendingRelease: false,
+        message: relaunch
+          ? `Oninon ${target.version} is installed. It opens again in a moment.`
+          : `Oninon ${target.version} is installed. It opens with the new version next time.`,
+      });
+    })().finally(() => {
+      installTask = null;
+    });
+    return installTask;
+  }
+
+  /** Check and download in the background and get the update ready. It never installs. */
+  function check() {
     if (task) return task;
-    task = runInternal().finally(() => {
+    task = runInternal('prepare').finally(() => {
       task = null;
     });
     return task;
   }
 
-  return { getState, run, enabled };
+  /** Check, download and install. Used by the hidden login start. */
+  function run() {
+    if (task) return task;
+    task = runInternal('install').finally(() => {
+      task = null;
+    });
+    return task;
+  }
+
+  /** Install an update that check() made ready. */
+  function install(opts = {}) {
+    return installInternal(opts.relaunch !== false);
+  }
+
+  /** Install a ready update while the app quits. Returns null when none is waiting. */
+  function installOnQuit() {
+    if (state.status !== 'ready' || !pendingInstall) return Promise.resolve(null);
+    return installInternal(false);
+  }
+
+  /** True when a downloaded update is ready and installOnQuit() would install it. */
+  function canInstallOnQuit() {
+    return state.status === 'ready' && Boolean(pendingInstall);
+  }
+
+  return { getState, run, check, install, installOnQuit, canInstallOnQuit, enabled };
 }
 
 /** Start Oninon hidden when the user logs in, so updates land before the app is opened. */
@@ -743,6 +886,7 @@ module.exports = {
   isLoginLaunch,
   isReleaseReady,
   parseVersion,
+  prepareUpdate,
   registerAutoStart,
   selectAsset,
 };
