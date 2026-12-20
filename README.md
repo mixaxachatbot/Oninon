@@ -5,7 +5,7 @@ Oninon is a wallpaper studio for **Windows 11, macOS, Linux and Chromebook**, bu
 The app itself is black and white, so the backgrounds are the only colour on screen.
 
 <!-- current-version:start -->
-**Current version:** `v1.0.7` · [See what is new in v1.0.7](https://github.com/mixaxachatbot/backround-maker/releases/tag/v1.0.7)
+**Current version:** `v1.0.8` · [See what is new in v1.0.8](https://github.com/mixaxachatbot/backround-maker/releases/tag/v1.0.8)
 <!-- current-version:end -->
 
 ![Oninon — Explore](docs/screenshots/explore.webp)
@@ -213,6 +213,8 @@ The renderer tests run every preset at multiple sizes and times against a strict
 Every release goes up by one patch number: `v1.0.1`, `v1.0.2`, `v1.0.3`, and so on. The release workflow writes the current version line above and the list below on every update. Each release note has one changelog list and a short status message. The GitHub Release shows **Working** while the release files are still uploading: *Until I release vX.Y.Z (soon) stay tuned or when released update Oninon either by downloading or auto updating in the app itself.* When all files are attached, the message changes to **Not working**: *Get vX.Y.Z or auto update in Oninon.*
 
 <!-- changelog:start -->
+- **v1.0.8** (2026-12-20) — **Not working**. Get v1.0.8 or auto update in Oninon.
+  - Give sign-in an Oninon page with Google and GitHub buttons and remove Freebuff wording from the app
 - **v1.0.7** (2026-12-20) — **Not working**. Get v1.0.7 or auto update in Oninon.
   - Add status message and one changelog list to every release note
 - **v1.0.6** (2026-12-20)
