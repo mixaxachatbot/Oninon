@@ -68,11 +68,11 @@ Oninon updates itself. You do not need to open the releases page again after the
 
 ## Account and Community
 
-- **Sign in with Freebuff** — in Settings → Account press *Sign in with Freebuff*. The next screen lets you choose **Google**, **GitHub** or Apple. Sign-in uses OpenID Connect (authorization code + PKCE); Oninon never sees your Google or GitHub password. Oninon only stores your name, email and picture to show who shared a scene.
+- **Sign in** — in Settings → Account press *Sign in*. Oninon opens its own sign-in page (`/signin`); choose **Google** or **GitHub** to continue. Sign-in uses OpenID Connect (authorization code + PKCE); Oninon never sees your password. Oninon only stores your name, email and picture to show who shared a scene.
 - **Where sign-in works** — accounts need a secure browser session, so sign-in works on the hosted web app: [backround-maker-u9pzqx.freebuff.site](https://backround-maker-u9pzqx.freebuff.site). The desktop app and the GitHub Pages copy can browse Community scenes and like them, but to share a scene, sign in on the hosted site.
 - **Sharing** — open a scene in the Studio and press **Share** (signed in). Only the scene name, colours, style, effects and setup are shared. Uploaded pictures are never shared. Each user can share up to 10 scenes per hour.
 - **Likes** — each browser can like a scene once; the count is stored on the server.
-- **Backend** — the hosted worker lives in `worker/index.js` and runs on Freebuff Sites with a D1 database (`env.DB`) and Freebuff Auth (`@freebuff/auth`). It serves `/api/community`, `/api/community/like`, `/api/errors`, `/api/health` and the `/auth/freebuff/*` routes, and creates its tables and four starter scenes on first use.
+- **Backend** — the hosted worker lives in `worker/index.js` and runs with a D1 database (`env.DB`) and OpenID Connect sign-in. It serves `/signin`, `/api/community`, `/api/community/like`, `/api/errors`, `/api/health` and the `/auth/freebuff/*` session routes, and creates its tables and four starter scenes on first use.
 
 ## Platform support
 
@@ -191,10 +191,10 @@ tests/                  Vitest suites for presets, renderer, files, native scrip
 build/                  App icons and macOS entitlements
 public/                 Web app manifest, service worker and PWA icons
 worker/
-  index.js              Hosted Freebuff Sites worker: auth, community API, error reports, D1 schema
+  index.js              Hosted worker: sign-in page, auth, community API, error reports, D1 schema
 scripts/make-icons.mjs  Icon generator (app icons and public/icons)
 scripts/sync-readme.mjs Rewrites the version line and version history in README.md for each release
-scripts/build-worker.mjs Bundles worker/index.js with esbuild for Freebuff Sites
+scripts/build-worker.mjs Bundles worker/index.js with esbuild for the hosted site
 .github/workflows/      GitHub Actions build for Windows, macOS, Linux and Chromebook installers, README update, and publish of the web version to GitHub Pages
 ```
 

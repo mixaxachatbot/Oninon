@@ -156,7 +156,7 @@ export function Sidebar({
         </span>
         <span className="sidebar-account-copy">
           <strong>{user ? displayName : 'Not signed in'}</strong>
-          <span>{user ? 'Signed in with Freebuff' : 'Sign in from Settings'}</span>
+          <span>{user ? 'Signed in' : 'Sign in from Settings'}</span>
         </span>
       </button>
 

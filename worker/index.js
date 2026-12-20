@@ -2,7 +2,8 @@
  * Oninon hosted worker.
  *
  * Serves the static web app plus:
- *   /auth/freebuff/*     Sign in with Freebuff (Google, GitHub or Apple), handled by @freebuff/auth
+ *   /signin              Oninon sign-in page (Google or GitHub), then a redirect to the account provider
+ *   /auth/freebuff/*     Session routes handled by @freebuff/auth
  *   /api/community       Shared community wallpapers (D1)
  *   /api/community/like  Like a shared wallpaper
  *   /api/errors          Error reports from the app (D1)
@@ -368,7 +369,7 @@ async function handleApi(request, env, auth) {
     if (path === '/api/community' && request.method === 'POST') {
       if (!isTrustedWrite(request, env)) return json({ error: 'This request is not allowed.' }, 403);
       const user = auth ? await auth.getUser(request).catch(() => null) : null;
-      if (!user) return json({ error: 'Sign in with Freebuff to share a scene.' }, 401);
+      if (!user) return json({ error: 'Sign in to share a scene.' }, 401);
       await ensureSchema(env);
       const body = await readJson(request, 32000);
       const scene = cleanScene(body && body.scene);
@@ -485,9 +486,68 @@ async function handleApi(request, env, auth) {
   }
 }
 
+/** Oninon-branded sign-in page. The buttons continue to the account provider redirect. */
+function signInPage(returnTo) {
+  const safe = typeof returnTo === 'string' && /^\/(?!\/)[^\s]*$/.test(returnTo) ? returnTo : '/#settings';
+  const continueUrl = `/auth/freebuff/signin?returnTo=${encodeURIComponent(safe)}`;
+  const googleMark =
+    '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 12h9M12 3a9 9 0 0 1 8 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M12 21a9 9 0 0 1-8-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  const githubMark =
+    '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.61.07-.61 1 .07 1.53 1.03 1.53 1.03.89 1.53 2.34 1.09 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.56-1.11-4.56-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.6 9.6 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.69-4.57 4.94.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z"/></svg>';
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sign in · Oninon</title>
+<style>
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:grid;place-items:center;padding:24px;background:#070708;color:#f4f4f5;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+.card{width:min(420px,100%);padding:34px 32px 28px;border:1px solid rgba(255,255,255,.12);border-radius:20px;background:#101012;box-shadow:0 30px 90px rgba(0,0,0,.6)}
+.brand{display:flex;align-items:center;gap:12px;margin-bottom:26px;font-family:Georgia,"Times New Roman",serif;font-size:22px;letter-spacing:-.01em}
+.mark{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;border:1px solid rgba(255,255,255,.35);font-family:Georgia,serif;font-size:19px;font-style:italic}
+h1{margin:0 0 8px;font-family:Georgia,"Times New Roman",serif;font-size:32px;font-weight:500;letter-spacing:-.02em;line-height:1.1}
+.sub{margin:0 0 24px;color:#a1a1aa;font-size:14px;line-height:1.55}
+.provider{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;height:48px;margin-bottom:12px;border-radius:12px;text-decoration:none;font-size:14px;font-weight:600;transition:background .18s,border-color .18s,color .18s}
+.provider.primary{background:#f4f4f5;color:#09090b;border:1px solid #f4f4f5}
+.provider.primary:hover{background:#fff}
+.provider.secondary{background:transparent;color:#f4f4f5;border:1px solid rgba(255,255,255,.22)}
+.provider.secondary:hover{border-color:rgba(255,255,255,.5);background:rgba(255,255,255,.05)}
+.note{margin:18px 0 0;color:#71717a;font-size:11.5px;line-height:1.55}
+.back{display:inline-block;margin-top:18px;color:#a1a1aa;font-size:12.5px;text-decoration:none}
+.back:hover{color:#f4f4f5}
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="brand"><span class="mark" aria-hidden="true">O</span><span>Oninon</span></div>
+  <h1>Sign in</h1>
+  <p class="sub">Sign in to Oninon to share scenes in the Community.</p>
+  <a class="provider primary" href="${continueUrl}">${googleMark}Continue with Google</a>
+  <a class="provider secondary" href="${continueUrl}">${githubMark}Continue with GitHub</a>
+  <p class="note">You will go to a secure sign-in page for the provider you choose. Oninon never sees your password.</p>
+  <a class="back" href="/#settings">← Back to Oninon</a>
+</main>
+</body>
+</html>`;
+}
+
 async function handleRequest(request, env, auth) {
-  const path = new URL(request.url).pathname;
+  const url = new URL(request.url);
+  const path = url.pathname;
   if (path.startsWith('/api/')) return handleApi(request, env, auth);
+  if ((path === '/signin' || path === '/login') && (request.method === 'GET' || request.method === 'HEAD')) {
+    return new Response(request.method === 'HEAD' ? null : signInPage(url.searchParams.get('returnTo')), {
+      headers: {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-frame-options': 'DENY',
+        'referrer-policy': 'same-origin',
+      },
+    });
+  }
   return env.ASSETS.fetch(request);
 }
 

@@ -84,7 +84,7 @@ export function SettingsPage({ info, onShowIntro, onOpenErrors }: SettingsPagePr
                 )}
                 <div className="account-copy">
                   <strong>{displayName}</strong>
-                  {user.email ? <span>{user.email}</span> : <span>Signed in with Freebuff</span>}
+                  {user.email ? <span>{user.email}</span> : <span>Signed in</span>}
                 </div>
               </div>
               <form method="post" action={signOutUrl()}>
@@ -100,12 +100,12 @@ export function SettingsPage({ info, onShowIntro, onOpenErrors }: SettingsPagePr
             <div className="account-signin">
               <a className="btn btn-primary" href={signInUrl('/#settings')}>
                 <LogIn size={15} aria-hidden="true" />
-                Sign in with Freebuff
+                Sign in
               </a>
               <p className="settings-note">
-                On the next screen, choose <strong>Google</strong>, <strong>GitHub</strong> or{' '}
-                <strong>Apple</strong>. Freebuff keeps your password private; Oninon only sees your
-                name, email and picture.
+                On the next screen, choose <strong>Google</strong> or <strong>GitHub</strong>.
+                The sign-in page keeps your password private; Oninon only sees your name, email and
+                picture.
               </p>
             </div>
           ) : (

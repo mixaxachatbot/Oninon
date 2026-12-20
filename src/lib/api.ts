@@ -28,7 +28,7 @@ function desktopClient(): boolean {
   return typeof window !== 'undefined' && Boolean((window as unknown as { oninon?: unknown }).oninon);
 }
 
-/** Sign in with Freebuff works on the hosted web app (production and preview). */
+/** Account sign-in works on the hosted web app (production and preview). */
 export const authAvailable =
   typeof window !== 'undefined' && !desktopClient() && HOSTED_ORIGINS.has(currentOrigin());
 
@@ -37,7 +37,7 @@ export const apiOrigin =
   typeof window !== 'undefined' && HOSTED_ORIGINS.has(currentOrigin()) ? currentOrigin() : PROD_ORIGIN;
 
 export function signInUrl(returnTo = '/#settings'): string {
-  return `${apiOrigin}/auth/freebuff/signin?returnTo=${encodeURIComponent(returnTo)}`;
+  return `${apiOrigin}/signin?returnTo=${encodeURIComponent(returnTo)}`;
 }
 
 export function signOutUrl(): string {

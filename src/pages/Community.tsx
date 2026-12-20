@@ -146,9 +146,9 @@ export function CommunityPage({ onOpenScene }: CommunityPageProps) {
       </header>
 
       <div className="community-hint">
-        <strong>How sharing works:</strong> open a scene in the Studio and press Share. You need a
-        Freebuff account (Google or GitHub) on the hosted web app. Uploaded pictures are never
-        shared; only the colours, style, effects and name.
+        <strong>How sharing works:</strong> open a scene in the Studio and press Share. You need an
+        Oninon account (sign in with Google or GitHub) on the hosted web app. Uploaded pictures are
+        never shared; only the colours, style, effects and name.
       </div>
 
       <div className="section-heading community-toolbar">

@@ -119,7 +119,7 @@ export function StudioPage({
         kind: 'info',
         title: 'Sign in to share',
         detail: signInAvailable
-          ? 'Open Settings → Account and sign in with Freebuff (Google or GitHub), then press Share again.'
+          ? 'Open Settings → Account and press Sign in (choose Google or GitHub), then press Share again.'
           : 'Sharing works in the hosted web app. Sign in there with Google or GitHub, then press Share.',
       });
       return;
