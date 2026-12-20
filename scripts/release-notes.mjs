@@ -48,12 +48,12 @@ export function statusMessage(version, status) {
   if (status === 'working') {
     return {
       heading: '**Working**',
-      message: `Until I release [${tag}](${url}) (soon) stay tuned or when released update Oninon either by downloading or auto updating in the app itself.`,
+      message: `<!-- oninon-release-status: working -->\n\nUntil I release [${tag}](${url}) (soon) stay tuned or when released update Oninon either by downloading or auto updating in the app itself.`,
     };
   }
   return {
     heading: '**Working**',
-    message: `Get [${tag}](${url}) or auto update in Oninon.`,
+    message: `<!-- oninon-release-status: released -->\n\nGet [${tag}](${url}) or auto update in Oninon.`,
   };
 }
 

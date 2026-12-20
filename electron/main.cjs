@@ -182,12 +182,12 @@ function bootstrap() {
   }
 
   // Never leave the update screen stuck on an error: try again by itself every 8 seconds.
-  function scheduleUpdateRetry() {
+  function scheduleUpdateRetry(delay = 8000) {
     if (updateRetryTimer || isQuitting) return;
     updateRetryTimer = setTimeout(() => {
       updateRetryTimer = null;
       if (!isQuitting && app.isPackaged && updates) void runUpdateFlow();
-    }, 8000);
+    }, delay);
   }
 
   function clearUpdateRetry() {
@@ -803,7 +803,12 @@ function bootstrap() {
         getRelaunch: () => Boolean(mainWindow && !mainWindow.isDestroyed()),
         onStateChange: (state) => {
           if (state.status === 'error') scheduleUpdateRetry();
-          else if (state.status === 'current' || state.status === 'installing') clearUpdateRetry();
+          else if (state.status === 'current' && state.pendingRelease) {
+            // The newer version is still being released: keep the app usable and
+            // check again soon without a blocking screen.
+            clearUpdateRetry();
+            scheduleUpdateRetry(20000);
+          } else if (state.status === 'current' || state.status === 'installing') clearUpdateRetry();
           if (mainWindow && !mainWindow.isDestroyed()) {
             mainWindow.webContents.send('updates:state-changed', state);
           }

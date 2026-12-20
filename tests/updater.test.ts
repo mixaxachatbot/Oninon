@@ -11,7 +11,9 @@ const {
   createUpdateController,
   downloadFile,
   fetchLatestRelease,
+  installUpdate,
   isLoginLaunch,
+  isReleaseReady,
   parseVersion,
   registerAutoStart,
   selectAsset,
@@ -40,8 +42,12 @@ afterAll(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
-function releaseResponse(tag = 'v1.0.1', assets = RELEASE_ASSETS) {
-  return new Response(JSON.stringify({ tag_name: tag, assets }), {
+const RELEASED_BODY = '**Working**\n\nGet [v1.0.1](https://example.test) or auto update in Oninon.';
+const WORKING_BODY =
+  '**Working**\n\nUntil I release [v1.0.1](https://example.test) (soon) stay tuned or when released update Oninon either by downloading or auto updating in the app itself.';
+
+function releaseResponse(tag = 'v1.0.1', assets = RELEASE_ASSETS, body = RELEASED_BODY) {
+  return new Response(JSON.stringify({ tag_name: tag, body, assets }), {
     status: 200,
     headers: { 'content-type': 'application/json' },
   });
@@ -106,6 +112,20 @@ describe('update version helpers', () => {
     expect(assetKind('oninon-1.0.1-chromebook-amd64.deb')).toBe('deb');
     expect(assetKind('notes.txt')).toBeNull();
   });
+
+  it('waits until a release is fully released before calling it ready', () => {
+    expect(isReleaseReady({ body: WORKING_BODY })).toBe(false);
+    expect(isReleaseReady({ body: RELEASED_BODY })).toBe(true);
+    expect(isReleaseReady({ body: '<!-- oninon-release-status: working -->\n\nSoon.' })).toBe(false);
+    expect(
+      isReleaseReady({
+        body: '<!-- oninon-release-status: released -->\n\nGet v1.0.1.',
+      }),
+    ).toBe(true);
+    expect(isReleaseReady({ body: '' })).toBe(true);
+    expect(isReleaseReady({ ready: false, body: RELEASED_BODY })).toBe(false);
+    expect(isReleaseReady(null)).toBe(false);
+  });
 });
 
 describe('update downloads', () => {
@@ -119,6 +139,21 @@ describe('update downloads', () => {
     await expect(
       fetchLatestRelease(async () => new Response('no', { status: 503 })),
     ).rejects.toThrow('503');
+  });
+
+  it('reads the public release page text to know when a release is still Working', async () => {
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url.startsWith('https://api.github.com/')) throw new TypeError('fetch failed');
+      return {
+        ok: true,
+        status: 200,
+        url: 'https://github.com/mixaxachatbot/Oninon/releases/tag/v1.0.13',
+        text: async () => `<html><body>${WORKING_BODY}</body></html>`,
+      };
+    });
+    const release = await fetchLatestRelease(fetchImpl as unknown as typeof fetch);
+    expect(release.tag_name).toBe('v1.0.13');
+    expect(isReleaseReady(release)).toBe(false);
   });
 
   it('falls back to the public release page when the GitHub API fails', async () => {
@@ -272,6 +307,76 @@ describe('forced update controller', () => {
     expect(installed[0]).toMatchObject({ kind: 'appimage', relaunch: false });
   });
 
+  it('does not update to a version that is still marked Working, then updates once it is released', async () => {
+    const dir = makeTempDir('working');
+    const states: Array<Record<string, unknown>> = [];
+    let body = WORKING_BODY;
+    const installed: Array<Record<string, unknown>> = [];
+    const fetchImpl = vi.fn(async (url: string) =>
+      url.includes('/releases/latest') ? releaseResponse('v1.0.1', RELEASE_ASSETS, body) : binaryResponse(),
+    );
+    const controller = createUpdateController({
+      currentVersion: VERSION,
+      platform: 'win32',
+      arch: 'x64',
+      userDataPath: dir,
+      fetchImpl,
+      installImpl: async (options: Record<string, unknown>) => {
+        installed.push(options);
+        return { ok: true };
+      },
+      onStateChange: (state: Record<string, unknown>) => states.push(state),
+    });
+
+    const waiting = await controller.run();
+    expect(waiting).toMatchObject({
+      status: 'current',
+      currentVersion: VERSION,
+      latestVersion: '1.0.1',
+      pendingRelease: true,
+    });
+    expect(waiting.message).toContain('not released yet');
+    expect(installed).toHaveLength(0);
+    expect(fetchImpl.mock.calls.every(([url]) => String(url).includes('/releases/latest'))).toBe(true);
+
+    // A quiet re-check while it is still Working does not show the checking screen again.
+    states.length = 0;
+    const stillWaiting = await controller.run();
+    expect(stillWaiting.status).toBe('current');
+    expect(stillWaiting.pendingRelease).toBe(true);
+    expect(states.some((state) => state.status === 'checking')).toBe(false);
+    expect(installed).toHaveLength(0);
+
+    body = RELEASED_BODY;
+    const updated = await controller.run();
+    expect(updated.status).toBe('installing');
+    expect(updated.pendingRelease).toBe(false);
+    expect(installed).toHaveLength(1);
+    expect(installed[0]).toMatchObject({ kind: 'nsis', version: '1.0.1' });
+  });
+
+  it('does not block the app with an error when a quiet re-check cannot reach the server', async () => {
+    const dir = makeTempDir('quiet-offline');
+    let online = true;
+    const controller = createUpdateController({
+      currentVersion: VERSION,
+      platform: 'win32',
+      arch: 'x64',
+      userDataPath: dir,
+      fetchImpl: async () => {
+        if (!online) throw new TypeError('fetch failed');
+        return releaseResponse('v1.0.1', RELEASE_ASSETS, WORKING_BODY);
+      },
+      installImpl: async () => ({ ok: true }),
+    });
+    const waiting = await controller.run();
+    expect(waiting.pendingRelease).toBe(true);
+    online = false;
+    const final = await controller.run();
+    expect(final.status).toBe('current');
+    expect(final.pendingRelease).toBe(true);
+  });
+
   it('blocks with an error when the server is offline, then recovers on retry', async () => {
     const dir = makeTempDir('retry');
     let online = false;
@@ -342,6 +447,48 @@ describe('forced update controller', () => {
     expect(controller.getState()).toMatchObject({ status: 'current', progress: 1 });
     await controller.run();
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+describe('Windows installer launch', () => {
+  it('installs silently, then starts the installed app or falls back to the current exe', async () => {
+    const spawnImpl = vi.fn(() => ({ unref: vi.fn() }));
+    const result = await installUpdate({
+      kind: 'nsis',
+      filePath: 'C:\\Users\\me\\AppData\\Roaming\\oninon\\updates\\oninon-1.0.1-win-x64.exe',
+      relaunch: true,
+      executablePath: 'C:\\Users\\me\\AppData\\Local\\Temp\\abc123\\app\\oninon.exe',
+      spawnImpl,
+    });
+    expect(result).toEqual({ ok: true });
+    expect(spawnImpl).toHaveBeenCalledTimes(1);
+    const [command, args, options] = spawnImpl.mock.calls[0] as unknown as [
+      string,
+      string[],
+      Record<string, unknown>,
+    ];
+    expect(command).toBe('cmd.exe');
+    expect(args.slice(0, 3)).toEqual(['/d', '/s', '/c']);
+    const script = args[3];
+    expect(script).toContain('ping -n 4 127.0.0.1 >nul & "C:\\Users\\me\\AppData\\Roaming\\oninon\\updates\\oninon-1.0.1-win-x64.exe" /S');
+    expect(script).toContain(
+      'if exist "%LOCALAPPDATA%\\Programs\\oninon\\oninon.exe" (start "" "%LOCALAPPDATA%\\Programs\\oninon\\oninon.exe") else (start "" "C:\\Users\\me\\AppData\\Local\\Temp\\abc123\\app\\oninon.exe")',
+    );
+    expect(options).toMatchObject({ detached: true, stdio: 'ignore', windowsHide: true });
+  });
+
+  it('does not start the app for the hidden login start', async () => {
+    const spawnImpl = vi.fn(() => ({ unref: vi.fn() }));
+    await installUpdate({
+      kind: 'nsis',
+      filePath: 'C:\\updates\\oninon-1.0.1-win-x64.exe',
+      relaunch: false,
+      executablePath: 'C:\\oninon\\oninon.exe',
+      spawnImpl,
+    });
+    const script = (spawnImpl.mock.calls[0] as unknown as [string, string[]])[1][3];
+    expect(script).toContain('/S');
+    expect(script).not.toContain('start ""');
   });
 });
 
