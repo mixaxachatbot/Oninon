@@ -54,6 +54,13 @@ function bootstrap() {
     return normal.startsWith(path.resolve(app.getPath('userData'), 'wallpapers') + path.sep);
   }
 
+  function expandWindowsEnv(value) {
+    return String(value).replace(/%([^%]+)%/g, (whole, name) => {
+      const key = Object.keys(process.env).find((entry) => entry.toLowerCase() === name.toLowerCase());
+      return key && process.env[key] ? process.env[key] : whole;
+    });
+  }
+
   function readWindowsWallpaperPath() {
     try {
       const output = execFileSync('reg', ['query', 'HKCU\\Control Panel\\Desktop', '/v', 'WallPaper'], {
@@ -62,44 +69,116 @@ function bootstrap() {
         timeout: 4000,
       });
       const match = output.match(/WallPaper\s+REG_\w+\s+(.*)/);
-      return match ? match[1].trim() : '';
+      // Theme wallpapers are often stored as REG_EXPAND_SZ values like %APPDATA%\...
+      return match ? expandWindowsEnv(match[1].trim()) : '';
     } catch {
       return '';
     }
   }
 
-  // Remember the desktop wallpaper the user had before Oninon. The live layer uses a still
-  // PNG as a fallback, so quitting must put the user's own wallpaper back.
+  // The Windows wallpaper that ships with the system, used when Oninon never saw the
+  // user's own wallpaper (for example after an upgrade from a version that did not save it).
+  function windowsDefaultWallpaper() {
+    const systemRoot = process.env.SystemRoot || 'C:\\Windows';
+    const preferred = [
+      path.join(systemRoot, 'Web', 'Wallpaper', 'Windows', 'img0.jpg'),
+      path.join(systemRoot, 'Web', 'Wallpaper', 'Windows', 'img0.png'),
+      path.join(systemRoot, 'Web', 'Wallpaper', 'Windows', 'img1.jpg'),
+    ];
+    for (const candidate of preferred) {
+      if (fs.existsSync(candidate)) return candidate;
+    }
+    try {
+      const stack = [path.join(systemRoot, 'Web', 'Wallpaper')];
+      while (stack.length > 0) {
+        const directory = stack.pop();
+        let entries = [];
+        try {
+          entries = fs.readdirSync(directory, { withFileTypes: true });
+        } catch {
+          continue;
+        }
+        for (const entry of entries) {
+          const full = path.join(directory, entry.name);
+          if (entry.isDirectory()) stack.push(full);
+          else if (/\.(jpe?g|png)$/i.test(entry.name)) return full;
+        }
+      }
+    } catch {
+      // Fall through to no default.
+    }
+    return '';
+  }
+
+  function saveOriginalWallpaper(filePath) {
+    try {
+      fs.mkdirSync(path.dirname(originalWallpaperFile()), { recursive: true });
+      fs.writeFileSync(originalWallpaperFile(), JSON.stringify({ path: filePath }));
+    } catch {
+      // Saving is best effort; restoring still works for this session.
+    }
+  }
+
+  // Remember the desktop wallpaper the user had before Oninon. Old versions replaced it
+  // with Oninon's still PNG, so quitting must put the user's own wallpaper back.
   function loadOriginalWallpaper() {
     if (process.platform !== 'win32') return '';
+    let saved = '';
     try {
-      const saved = JSON.parse(fs.readFileSync(originalWallpaperFile(), 'utf8'));
-      if (saved && typeof saved.path === 'string' && saved.path && fs.existsSync(saved.path)) {
-        return saved.path;
+      const parsed = JSON.parse(fs.readFileSync(originalWallpaperFile(), 'utf8'));
+      if (
+        parsed &&
+        typeof parsed.path === 'string' &&
+        parsed.path &&
+        fs.existsSync(parsed.path) &&
+        !isOninonWallpaper(parsed.path)
+      ) {
+        saved = parsed.path;
       }
     } catch {
       // No saved wallpaper yet.
     }
     const current = readWindowsWallpaperPath();
-    if (!current || !fs.existsSync(current) || isOninonWallpaper(current)) return '';
-    try {
-      fs.mkdirSync(path.dirname(originalWallpaperFile()), { recursive: true });
-      fs.writeFileSync(originalWallpaperFile(), JSON.stringify({ path: current }));
-    } catch {
-      // Saving is best effort; restoring still works for this session.
+    const currentUsable = Boolean(current) && fs.existsSync(current) && !isOninonWallpaper(current);
+    if (saved) {
+      // If the user picked a new wallpaper outside Oninon, remember that one instead.
+      if (currentUsable && path.resolve(current) !== path.resolve(saved)) {
+        saveOriginalWallpaper(current);
+        return current;
+      }
+      return saved;
     }
+    if (!currentUsable) return '';
+    saveOriginalWallpaper(current);
     return current;
   }
 
+  // Windows only: put the user's own wallpaper back and leave a wallpaper the user picked
+  // outside Oninon alone. If no original was saved, use the Windows default instead of
+  // leaving Oninon's still frame on the desktop.
   async function restoreOriginalWallpaper() {
-    if (process.platform !== 'win32' || !originalWallpaper) return;
-    if (!fs.existsSync(originalWallpaper)) return;
-    // If the user picked a different wallpaper outside Oninon, leave their choice alone.
+    if (process.platform !== 'win32') return;
     const current = readWindowsWallpaperPath();
-    if (current && current !== originalWallpaper && !isOninonWallpaper(current) && fs.existsSync(current)) {
-      return;
-    }
-    await applyStillWallpaper(originalWallpaper);
+    const currentIsOninon = !current || !fs.existsSync(current) || isOninonWallpaper(current);
+    const target = originalWallpaper && fs.existsSync(originalWallpaper)
+      ? originalWallpaper
+      : windowsDefaultWallpaper();
+    if (!target) return;
+    if (!currentIsOninon && current !== target) return;
+    await applyStillWallpaper(target);
+  }
+
+  // If a previous Oninon version left its still PNG on the desktop, put the real wallpaper
+  // back as soon as the app starts instead of waiting for the next quit.
+  function repairStuckWindowsWallpaper() {
+    if (process.platform !== 'win32') return Promise.resolve();
+    const current = readWindowsWallpaperPath();
+    if (!current || !isOninonWallpaper(current)) return Promise.resolve();
+    const target = originalWallpaper && fs.existsSync(originalWallpaper)
+      ? originalWallpaper
+      : windowsDefaultWallpaper();
+    if (!target) return Promise.resolve();
+    return applyStillWallpaper(target).then(() => undefined).catch(() => undefined);
   }
 
   // Never leave the update screen stuck on an error: try again by itself every 8 seconds.
@@ -128,7 +207,8 @@ function bootstrap() {
       if (state && state.status === 'installing') {
         setTimeout(() => {
           isQuitting = true;
-          app.exit(0);
+          // Go through before-quit so the desktop wallpaper is restored first.
+          app.quit();
         }, 600);
       }
       return state;
@@ -502,9 +582,9 @@ function bootstrap() {
         }
 
         const filePath = await writeWallpaperFile(payload.pngDataUrl);
-        const still = await applyStillWallpaper(filePath);
 
         if (mode === 'still') {
+          const still = await applyStillWallpaper(filePath);
           if (!still.ok) {
             return { ok: false, message: still.message || 'The wallpaper could not be set.' };
           }
@@ -532,6 +612,9 @@ function bootstrap() {
         if (!scene) return { ok: false, message: 'The live scene data is missing or invalid.' };
         const assets = sanitizeLiveAssets(payload.assets);
 
+        // Start the live layer first and do not touch the desktop wallpaper. When the app
+        // quits, the live layer is removed and the user's own wallpaper is right there,
+        // instead of Oninon's last still frame. Set the still PNG only as a fallback.
         try {
           await live.start({ scene, assets, name });
           wallpaperState = {
@@ -542,21 +625,16 @@ function bootstrap() {
             appliedAt: Date.now(),
           };
           broadcastState();
-          let message = still.ok
-            ? 'Live desktop is playing. Keep Oninon open while it runs.'
-            : `Live desktop is playing. The still fallback could not be set (${firstLine(
-                still.message,
-              )}).`;
           return {
             ok: true,
             mode: 'live',
             method: 'live-desktop',
             path: filePath,
-            message,
-            warning: still.ok ? undefined : firstLine(still.message),
+            message: 'Live desktop is playing. Keep Oninon open while it runs.',
           };
         } catch (liveError) {
           const reason = firstLine(liveError && liveError.message ? liveError.message : String(liveError));
+          const still = await applyStillWallpaper(filePath);
           if (still.ok) {
             wallpaperState = {
               live: false,
@@ -674,7 +752,7 @@ function bootstrap() {
     isQuitting = true;
     if (live) void live.stop(false);
     // Put the user's own wallpaper back instead of leaving Oninon's still fallback image.
-    if (process.platform === 'win32' && originalWallpaper && !desktopRestored) {
+    if (process.platform === 'win32' && !desktopRestored) {
       event.preventDefault();
       if (restoreStarted) return;
       restoreStarted = true;
@@ -701,6 +779,7 @@ function bootstrap() {
     .then(() => {
       announceFirstLaunch(app.getPath('userData'));
       originalWallpaper = loadOriginalWallpaper();
+      void repairStuckWindowsWallpaper();
       app.setAppUserModelId(APP_ID);
       setupMenu();
       try {
@@ -750,11 +829,13 @@ function bootstrap() {
       if (backgroundUpdate && app.isPackaged) {
         // Hidden login start: update in the background, then exit without a window.
         // If the user opens Oninon now, the second-instance event creates the window.
-        void updates.run().finally(() => {
-          clearUpdateRetry();
-          isQuitting = true;
-          app.exit(0);
-        });
+        void updates
+          .run()
+          .finally(() => {
+            clearUpdateRetry();
+            isQuitting = true;
+            void repairStuckWindowsWallpaper().finally(() => app.quit());
+          });
         return;
       }
 

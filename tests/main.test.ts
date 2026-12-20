@@ -421,6 +421,7 @@ describe('Electron main process wiring', () => {
     };
     const assets = { 'asset-1': 'data:image/png;base64,AAAA' };
     const before = MockBrowserWindow.instances.length;
+    const stillCallsBefore = fs.existsSync(gsettingsLog) ? fs.readFileSync(gsettingsLog, 'utf8') : '';
     const result = await invoke('wallpaper:apply', {
       mode: 'live',
       pngDataUrl,
@@ -436,6 +437,10 @@ describe('Electron main process wiring', () => {
     expect(result.message).toContain('Live desktop is playing.');
     expect(result.message).toContain('Keep Oninon open');
     expect(result.path).toMatch(PNG_FILE);
+    // Live mode must leave the desktop wallpaper alone so quitting shows the user's own one.
+    expect(fs.existsSync(gsettingsLog) ? fs.readFileSync(gsettingsLog, 'utf8') : '').toBe(
+      stillCallsBefore,
+    );
 
     expect(MockBrowserWindow.instances).toHaveLength(before + 1);
     const liveWindow = MockBrowserWindow.instances.at(-1)!;
