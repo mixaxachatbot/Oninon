@@ -104,7 +104,7 @@ function createLiveController({
       backgroundColor: '#000000',
       enableLargerThanScreen: true,
       thickFrame: false,
-      title: 'oninon Live Wallpaper',
+      title: 'Oninon Live Wallpaper',
       focusable: process.platform !== 'linux',
       webPreferences: {
         preload: preloadPath,

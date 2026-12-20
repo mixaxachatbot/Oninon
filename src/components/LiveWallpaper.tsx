@@ -69,7 +69,7 @@ export function LiveWallpaper() {
       <SceneCanvas
         scene={payload.scene}
         assetUrls={payload.assets}
-        playing
+        playing={payload.scene.animated !== false}
         fps={60}
         renderWidth={renderWidth}
         aspect={aspect}

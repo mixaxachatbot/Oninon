@@ -34,13 +34,15 @@ export function SceneLibraryCard({
         <SceneCanvas
           scene={scene}
           assetUrls={assetUrls}
-          playing
+          playing={scene.animated !== false}
           fps={20}
           renderWidth={440}
           initialTime={startTimeForScene(scene)}
           className="card-canvas"
         />
-        <div className="card-badge card-badge-muted">MY SCENE</div>
+        <div className="card-badge card-badge-muted">
+          {scene.animated === false ? 'MY SCENE · STILL' : 'MY SCENE'}
+        </div>
       </div>
       <div className="lib-body">
         <div className="lib-meta">

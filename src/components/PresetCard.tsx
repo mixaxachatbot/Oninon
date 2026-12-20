@@ -5,26 +5,28 @@ import { SceneCanvas } from './SceneCanvas';
 
 interface PresetCardProps {
   preset: Scene;
+  index?: number;
   applying: boolean;
   onCustomize: (preset: Scene) => void;
   onApply: (preset: Scene) => void;
 }
 
-export function PresetCard({ preset, applying, onCustomize, onApply }: PresetCardProps) {
+export function PresetCard({ preset, index, applying, onCustomize, onApply }: PresetCardProps) {
+  const animated = preset.animated !== false;
   return (
     <article className="preset-card">
       <div className="card-preview">
         <SceneCanvas
           scene={preset}
-          playing
+          playing={animated}
           fps={24}
           renderWidth={480}
           initialTime={startTimeForScene(preset)}
           className="card-canvas"
         />
-        <div className="card-badge">
-          <span className="badge-dot" aria-hidden="true" />
-          LIVE
+        <div className={`card-badge${animated ? '' : ' card-badge-still'}`}>
+          {animated ? <span className="badge-dot" aria-hidden="true" /> : null}
+          {animated ? 'ANIMATED' : 'STILL'}
         </div>
         <div className="card-actions">
           <button
@@ -53,10 +55,17 @@ export function PresetCard({ preset, applying, onCustomize, onApply }: PresetCar
       </div>
       <div className="card-meta">
         <div className="card-title-row">
-          <h3>{preset.name}</h3>
+          <h3>
+            {index !== undefined ? (
+              <span className="card-index" aria-hidden="true">
+                {String(index + 1).padStart(2, '0')}
+              </span>
+            ) : null}
+            {preset.name}
+          </h3>
           <div className="swatches" aria-hidden="true">
-            {preset.colors.map((color, index) => (
-              <span key={`${color}-${index}`} style={{ backgroundColor: color }} />
+            {preset.colors.map((color, colorIndex) => (
+              <span key={`${color}-${colorIndex}`} style={{ backgroundColor: color }} />
             ))}
           </div>
         </div>

@@ -119,8 +119,8 @@ function bootstrap() {
       height: 940,
       minWidth: 1040,
       minHeight: 700,
-      title: 'oninon',
-      backgroundColor: '#08090c',
+      title: 'Oninon',
+      backgroundColor: '#0a0a0a',
       show: false,
       autoHideMenuBar: true,
       icon: getIconPath(),
@@ -158,7 +158,7 @@ function bootstrap() {
     mainWindow.loadURL(rendererEntry).catch((error) => {
       console.error('Failed to load the app window', error);
       dialog.showErrorBox(
-        'oninon could not start',
+        'Oninon could not start',
         firstLine(error && error.message ? error.message : 'The app interface could not be loaded.'),
       );
       app.quit();
@@ -364,7 +364,7 @@ function bootstrap() {
               method: 'chromeos-png',
               path: imagePath,
               message:
-                `ChromeOS cannot show live wallpapers on its desktop. oninon saved a still PNG to ${imagePath}. ` +
+                `ChromeOS cannot show live wallpapers on its desktop. Oninon saved a still PNG to ${imagePath}. ` +
                 'Open Settings → Wallpaper → Custom in ChromeOS and choose that file.',
             };
           }
@@ -375,7 +375,7 @@ function bootstrap() {
             method: 'chromeos-png',
             path: imagePath,
             message:
-              `ChromeOS controls the desktop wallpaper. oninon saved the PNG to ${imagePath}. ` +
+              `ChromeOS controls the desktop wallpaper. Oninon saved the PNG to ${imagePath}. ` +
               'Open Settings → Wallpaper → Custom in ChromeOS and choose that file.',
           };
         }
@@ -422,7 +422,7 @@ function bootstrap() {
           };
           broadcastState();
           let message = still.ok
-            ? 'Live desktop is playing. Keep oninon open while it runs.'
+            ? 'Live desktop is playing. Keep Oninon open while it runs.'
             : `Live desktop is playing. The still fallback could not be set (${firstLine(
                 still.message,
               )}).`;
@@ -592,9 +592,9 @@ function bootstrap() {
       createMainWindow();
     })
     .catch((error) => {
-      console.error('oninon failed to start', error);
+      console.error('Oninon failed to start', error);
       dialog.showErrorBox(
-        'oninon could not start',
+        'Oninon could not start',
         firstLine(error && error.message ? error.message : String(error)),
       );
       app.quit();

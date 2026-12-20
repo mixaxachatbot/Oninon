@@ -34,6 +34,8 @@ function sceneContentKey(scene: Scene): string {
     tagline: scene.tagline ?? null,
     category: scene.category,
     colors: scene.colors,
+    style: scene.style,
+    animated: scene.animated,
     angle: scene.angle,
     image: scene.image,
     effects: scene.effects,
@@ -65,6 +67,7 @@ export function App() {
   const [exporting, setExporting] = useState(false);
   const [stoppingLive, setStoppingLive] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
+  const progressRef = useRef<HTMLDivElement>(null);
 
   const dirty = useMemo(
     () => Boolean(draft && baseline && sceneContentKey(draft) !== sceneContentKey(baseline)),
@@ -97,6 +100,32 @@ export function App() {
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0 });
   }, [page]);
+
+  // Scroll-linked motion: a thin progress bar plus a --scroll-y value for page parallax.
+  useEffect(() => {
+    const element = mainRef.current;
+    if (!element) return;
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const max = element.scrollHeight - element.clientHeight;
+      const progress = max > 0 ? Math.min(1, Math.max(0, element.scrollTop / max)) : 0;
+      element.style.setProperty('--scroll-y', String(Math.round(element.scrollTop)));
+      element.style.setProperty('--scroll-progress', progress.toFixed(4));
+      if (progressRef.current) {
+        progressRef.current.style.transform = `scaleX(${progress.toFixed(4)})`;
+      }
+    };
+    const onScroll = () => {
+      if (!raf) raf = requestAnimationFrame(update);
+    };
+    update();
+    element.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      element.removeEventListener('scroll', onScroll);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [ready]);
 
   const startDraft = useCallback((scene: Scene, saved: string | null) => {
     setDraft(scene);
@@ -367,7 +396,7 @@ export function App() {
     return (
       <div className="app-loading">
         <Logo size={58} />
-        <h1>oninon</h1>
+        <h1>Oninon</h1>
         <p>
           <LoaderCircle size={16} className="spin" aria-hidden="true" />
           Opening your wallpaper studio…
@@ -389,6 +418,7 @@ export function App() {
         assetCount={assets.length}
       />
       <main className="main-scroll" ref={mainRef}>
+        <div className="scroll-progress" ref={progressRef} aria-hidden="true" />
         {page === 'explore' ? (
           <ExplorePage
             applyingKey={applyingKey}

@@ -55,7 +55,7 @@ function createWebBridge(): DesktopBridge {
       method: 'browser-download',
       message: wantedLive
         ? onChromeOS
-          ? `ChromeOS cannot run live desktop wallpapers. oninon downloaded a still PNG instead. ${chromeOSHint}`
+          ? `ChromeOS cannot run live desktop wallpapers. Oninon downloaded a still PNG instead. ${chromeOSHint}`
           : 'Live desktop needs the desktop app. The wallpaper was downloaded as a PNG instead.'
         : onChromeOS
           ? `The wallpaper was downloaded as a PNG. ${chromeOSHint}`

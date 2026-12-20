@@ -281,7 +281,7 @@ describe('Electron main process wiring', () => {
       height: 940,
       minWidth: 1040,
       minHeight: 700,
-      title: 'oninon',
+      title: 'Oninon',
       show: false,
     });
     expect(mainWindow.options.webPreferences).toMatchObject({
@@ -432,7 +432,7 @@ describe('Electron main process wiring', () => {
       method: 'live-desktop',
     });
     expect(result.message).toContain('Live desktop is playing.');
-    expect(result.message).toContain('Keep oninon open');
+    expect(result.message).toContain('Keep Oninon open');
     expect(result.path).toMatch(PNG_FILE);
 
     expect(MockBrowserWindow.instances).toHaveLength(before + 1);

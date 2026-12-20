@@ -1,8 +1,8 @@
-/* Service worker for the hosted oninon web version.
+/* Service worker for the hosted Oninon web version.
  * Network first, so a new release shows up as soon as the Chromebook is online.
  * Successful responses are cached so the app can still open offline.
  */
-const CACHE = 'oninon-web-v1';
+const CACHE = 'oninon-web-v2';
 const SHELL = ['./', './manifest.webmanifest', './icons/icon-192.png'];
 
 self.addEventListener('install', (event) => {

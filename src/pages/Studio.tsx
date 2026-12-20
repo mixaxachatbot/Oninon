@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import {
   Check,
   Download,
@@ -19,14 +19,17 @@ import {
   Upload,
   Waves,
 } from 'lucide-react';
-import type {
-  GridEffect,
-  ImageLayer,
-  OrbsEffect,
-  ParticlesEffect,
-  Quality,
-  Scene,
-  WavesEffect,
+import {
+  SCENE_STYLES,
+  SCENE_STYLE_LABELS,
+  type GridEffect,
+  type ImageLayer,
+  type OrbsEffect,
+  type ParticlesEffect,
+  type Quality,
+  type Scene,
+  type SceneStyle,
+  type WavesEffect,
 } from '../types';
 import { PALETTES } from '../data/palettes';
 import { effectCount, QUALITY_LABELS, startTimeForScene } from '../lib/scene';
@@ -101,8 +104,14 @@ export function StudioPage({
   const pushToast = useToast();
   const previewRef = useRef<SceneCanvasHandle>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [playing, setPlaying] = useState(true);
+  const [playing, setPlaying] = useState(draft.animated !== false);
   const [uploadingImage, setUploadingImage] = useState(false);
+
+  // Each time a different scene opens, start moving only if that scene is animated.
+  useEffect(() => {
+    setPlaying(draft.animated !== false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey]);
 
   const currentAsset = draft.image
     ? assets.find((asset) => asset.id === draft.image?.assetId)
@@ -301,7 +310,7 @@ export function StudioPage({
             <div className="stage-topbar">
               <span className="stage-live">
                 <span className="status-dot" aria-hidden="true" />
-                LIVE PREVIEW
+                {draft.animated === false ? 'STILL PREVIEW' : 'LIVE PREVIEW'}
               </span>
               <span className="stage-res">16:9</span>
             </div>
@@ -452,6 +461,20 @@ export function StudioPage({
                 })}
               </div>
             </div>
+
+            <SelectField
+              label="Scene style"
+              value={draft.style}
+              onChange={(value) =>
+                onUpdate((scene) => ({ ...scene, style: value as SceneStyle }))
+              }
+            >
+              {SCENE_STYLES.map((style) => (
+                <option key={style} value={style}>
+                  {SCENE_STYLE_LABELS[style]}
+                </option>
+              ))}
+            </SelectField>
 
             <Slider
               label="Gradient angle"
@@ -759,6 +782,20 @@ export function StudioPage({
                 <SlidersHorizontal size={15} aria-hidden="true" />
                 Finish
               </h3>
+            </div>
+            <div className="toggle-row">
+              <div className="toggle-copy">
+                <strong>Animated</strong>
+                <span>Off keeps the scene still, like a printed wallpaper.</span>
+              </div>
+              <Toggle
+                checked={draft.animated !== false}
+                onChange={(animated) => {
+                  onUpdate((scene) => ({ ...scene, animated }));
+                  setPlaying(animated);
+                }}
+                label="Animate scene"
+              />
             </div>
             <Slider
               label="Animation speed"

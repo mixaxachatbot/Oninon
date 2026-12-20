@@ -38,10 +38,10 @@ export function Sidebar({
 
   return (
     <aside className="sidebar">
-      <button type="button" className="brand" onClick={() => onNavigate('explore')} aria-label="oninon home">
+      <button type="button" className="brand" onClick={() => onNavigate('explore')} aria-label="Oninon home">
         <Logo size={38} />
         <span className="brand-copy">
-          <span className="brand-name">oninon</span>
+          <span className="brand-name">Oninon</span>
           <span className="brand-sub">Wallpaper Studio</span>
         </span>
       </button>

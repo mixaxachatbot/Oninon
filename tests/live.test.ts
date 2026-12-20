@@ -175,7 +175,7 @@ describe('live wallpaper controller', () => {
       closable: false,
       skipTaskbar: true,
       focusable: false,
-      title: 'oninon Live Wallpaper',
+      title: 'Oninon Live Wallpaper',
     });
     expect(win.webPreferences).toMatchObject({
       preload: '/tmp/app/electron/preload.cjs',

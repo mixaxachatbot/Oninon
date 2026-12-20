@@ -1,15 +1,17 @@
 import { PALETTES } from '../data/palettes';
-import type {
-  Asset,
-  GridEffect,
-  ImageLayer,
-  OrbsEffect,
-  ParticlesEffect,
-  Quality,
-  Scene,
-  SceneCategory,
-  SceneEffects,
-  WavesEffect,
+import {
+  SCENE_STYLES,
+  type Asset,
+  type GridEffect,
+  type ImageLayer,
+  type OrbsEffect,
+  type ParticlesEffect,
+  type Quality,
+  type Scene,
+  type SceneCategory,
+  type SceneEffects,
+  type SceneStyle,
+  type WavesEffect,
 } from '../types';
 import { clamp } from './color';
 
@@ -74,6 +76,8 @@ export function createBlankScene(name = 'Untitled scene'): Scene {
     name,
     category: 'Custom',
     colors: [...DEFAULT_COLORS],
+    style: 'gradient',
+    animated: true,
     angle: 140,
     image: null,
     effects: emptyEffects(),
@@ -154,6 +158,8 @@ const VALID_CATEGORIES: ReadonlySet<string> = new Set([
   'Custom',
 ]);
 
+const VALID_STYLES: ReadonlySet<string> = new Set(SCENE_STYLES);
+
 /**
  * Validate and clamp scene data from disk so a corrupted record can never crash a renderer.
  * Returns null when the record is not a usable scene.
@@ -220,12 +226,17 @@ export function sanitizeScene(raw: unknown): Scene | null {
   const category = VALID_CATEGORIES.has(String(data.category))
     ? (data.category as SceneCategory)
     : 'Custom';
+  const style: SceneStyle = VALID_STYLES.has(String(data.style))
+    ? (data.style as SceneStyle)
+    : 'gradient';
 
   const scene: Scene = {
     id,
     name,
     category,
     colors,
+    style,
+    animated: bool(data.animated, true),
     angle: num(data.angle, 0, 360, 140),
     image,
     effects: { waves, orbs, particles, grid },

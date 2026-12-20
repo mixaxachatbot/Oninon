@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { ImagePlus, Plus, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { ImagePlus, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import { PRESETS } from '../data/presets';
 import { CATEGORIES, type Scene } from '../types';
 import { PresetCard } from '../components/PresetCard';
+import { Reveal } from '../components/Reveal';
 
 interface ExplorePageProps {
   applyingKey: string | null;
@@ -15,6 +16,16 @@ interface ExplorePageProps {
 }
 
 type Filter = (typeof CATEGORIES)[number];
+type Kind = 'all' | 'live' | 'still';
+
+const KIND_OPTIONS: { value: Kind; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'live', label: 'Animated' },
+  { value: 'still', label: 'Still' },
+];
+
+const LIVE_COUNT = PRESETS.filter((preset) => preset.animated !== false).length;
+const STILL_COUNT = PRESETS.length - LIVE_COUNT;
 
 export function ExplorePage({
   applyingKey,
@@ -26,38 +37,44 @@ export function ExplorePage({
   onOpenLibrary,
 }: ExplorePageProps) {
   const [category, setCategory] = useState<Filter>('All');
+  const [kind, setKind] = useState<Kind>('all');
   const [query, setQuery] = useState('');
   const normalizedQuery = query.trim().toLowerCase();
 
   const filtered = useMemo(() => {
     return PRESETS.filter((preset) => {
       if (category !== 'All' && preset.category !== category) return false;
+      if (kind === 'live' && preset.animated === false) return false;
+      if (kind === 'still' && preset.animated !== false) return false;
       if (!normalizedQuery) return true;
-      const haystack = `${preset.name} ${preset.tagline ?? ''} ${preset.category}`.toLowerCase();
+      const haystack = `${preset.name} ${preset.tagline ?? ''} ${preset.category} ${preset.style}`.toLowerCase();
       return haystack.includes(normalizedQuery);
     });
-  }, [category, normalizedQuery]);
+  }, [category, kind, normalizedQuery]);
 
-  const hasActiveFilters = category !== 'All' || query.trim().length > 0;
+  const hasActiveFilters = category !== 'All' || kind !== 'all' || query.trim().length > 0;
   const clearFilters = () => {
     setCategory('All');
+    setKind('all');
     setQuery('');
   };
+
+  const sectionTitle =
+    kind === 'live' ? 'Animated scenes' : kind === 'still' ? 'Still scenes' : 'Every scene';
 
   return (
     <div className="page explore-page">
       <header className="page-head explore-head">
         <div className="head-copy">
-          <span className="eyebrow">
-            <Sparkles size={13} aria-hidden="true" />
-            WALLPAPER STUDIO
-          </span>
+          <span className="eyebrow">Wallpaper studio</span>
           <h1>
-            Make your desktop <span className="grad-text">come alive.</span>
+            Wallpapers
+            <em>worth staring at.</em>
           </h1>
           <p className="head-sub">
-            Animated scenes for Windows 11, macOS and Linux. Start with a preset, tune every
-            layer, or bring your own image.
+            {PRESETS.length} scenes painted in code: dunes, peaks, silk, aurora and more.{' '}
+            {LIVE_COUNT} move, {STILL_COUNT} hold still. Pick one, make it yours, set it on your
+            desktop.
           </p>
         </div>
         <div className="head-actions">
@@ -72,59 +89,80 @@ export function ExplorePage({
         </div>
       </header>
 
-      <div className="explore-toolbar">
-        <div className="chips" role="group" aria-label="Filter presets by category">
-          {CATEGORIES.map((item) => (
-            <button
-              key={item}
-              type="button"
-              className={`chip${category === item ? ' is-active' : ''}`}
-              aria-pressed={category === item}
-              onClick={() => setCategory(item)}
-            >
-              {item}
-            </button>
-          ))}
+      <Reveal>
+        <div className="explore-toolbar">
+          <div className="chips" role="group" aria-label="Filter presets by category">
+            {CATEGORIES.map((item) => (
+              <button
+                key={item}
+                type="button"
+                className={`chip${category === item ? ' is-active' : ''}`}
+                aria-pressed={category === item}
+                onClick={() => setCategory(item)}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+          <div className="toolbar-right">
+            <div className="kind-switch" role="group" aria-label="Filter by animation">
+              {KIND_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={`kind-btn${kind === option.value ? ' is-active' : ''}`}
+                  aria-pressed={kind === option.value}
+                  onClick={() => setKind(option.value)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            <label className="search-box">
+              <Search size={16} aria-hidden="true" />
+              <input
+                type="search"
+                placeholder="Search scenes"
+                aria-label="Search scenes"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              {query ? (
+                <button
+                  type="button"
+                  className="search-clear"
+                  onClick={() => setQuery('')}
+                  aria-label="Clear search"
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              ) : null}
+            </label>
+          </div>
         </div>
-        <label className="search-box">
-          <Search size={16} aria-hidden="true" />
-          <input
-            type="search"
-            placeholder="Search presets"
-            aria-label="Search presets"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          {query ? (
-            <button
-              type="button"
-              className="search-clear"
-              onClick={() => setQuery('')}
-              aria-label="Clear search"
-            >
-              <X size={14} aria-hidden="true" />
-            </button>
-          ) : null}
-        </label>
-      </div>
+      </Reveal>
 
-      <div className="section-heading">
-        <h2>Animated presets</h2>
-        <span>
-          {filtered.length} of {PRESETS.length} scenes · live desktop or still image
-        </span>
-      </div>
+      <Reveal>
+        <div className="section-heading">
+          <h2>{sectionTitle}</h2>
+          <span>
+            {filtered.length} of {PRESETS.length} · {LIVE_COUNT} animated · {STILL_COUNT} still
+          </span>
+        </div>
+      </Reveal>
 
       {filtered.length > 0 ? (
         <div className="preset-grid">
-          {filtered.map((preset) => (
-            <PresetCard
-              key={preset.id}
-              preset={preset}
-              applying={applyingKey === `preset:${preset.id}`}
-              onCustomize={onCustomizePreset}
-              onApply={onApplyPreset}
-            />
+          {filtered.map((preset, position) => (
+            <Reveal key={preset.id} delay={(position % 3) * 60} className="preset-reveal">
+              <PresetCard
+                preset={preset}
+                index={PRESETS.indexOf(preset)}
+                applying={applyingKey === `preset:${preset.id}`}
+                onCustomize={onCustomizePreset}
+                onApply={onApplyPreset}
+              />
+            </Reveal>
           ))}
         </div>
       ) : (
@@ -133,7 +171,7 @@ export function ExplorePage({
             <Search size={22} />
           </span>
           <div>
-            <h3>No presets match your search</h3>
+            <h3>No scenes match your search</h3>
             <p>Try another word or clear the filters to see every scene.</p>
           </div>
           {hasActiveFilters ? (
@@ -144,22 +182,24 @@ export function ExplorePage({
         </div>
       )}
 
-      <section className="explore-cta" aria-label="Upload your own background">
-        <span className="cta-icon" aria-hidden="true">
-          <ImagePlus size={24} />
-        </span>
-        <div className="cta-copy">
-          <h2>Have a favourite image?</h2>
-          <p>
-            Upload it to your library, then layer waves, glow orbs, particles and a retro grid
-            on top.
-          </p>
-        </div>
-        <button type="button" className="btn btn-secondary" onClick={onOpenLibrary}>
-          <ImagePlus size={16} aria-hidden="true" />
-          {hasLibraryItems ? 'Open library' : 'Upload an image'}
-        </button>
-      </section>
+      <Reveal>
+        <section className="explore-cta" aria-label="Upload your own background">
+          <span className="cta-icon" aria-hidden="true">
+            <ImagePlus size={24} />
+          </span>
+          <div className="cta-copy">
+            <h2>Use your own picture</h2>
+            <p>
+              Upload a photo from your computer. Layer motion on top in the Studio, or keep it as
+              a clean still wallpaper.
+            </p>
+          </div>
+          <button type="button" className="btn btn-secondary" onClick={onOpenLibrary}>
+            <ImagePlus size={16} aria-hidden="true" />
+            {hasLibraryItems ? 'Open library' : 'Upload an image'}
+          </button>
+        </section>
+      </Reveal>
     </div>
   );
 }

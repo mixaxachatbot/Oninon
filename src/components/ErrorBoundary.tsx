@@ -18,7 +18,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    console.error('oninon hit an unexpected error', error, info);
+    console.error('Oninon hit an unexpected error', error, info);
   }
 
   render() {
@@ -30,7 +30,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         </span>
         <h1>Something went wrong</h1>
         <p>
-          oninon hit an unexpected error. Your saved scenes and uploads are still on
+          Oninon hit an unexpected error. Your saved scenes and uploads are still on
           this computer.
         </p>
         <button

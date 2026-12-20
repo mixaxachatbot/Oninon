@@ -2,6 +2,35 @@ export const CATEGORIES = ['All', 'Abstract', 'Nature', 'Retro', 'Space', 'Minim
 export type Category = Exclude<(typeof CATEGORIES)[number], 'All'>;
 export type SceneCategory = Category | 'Custom';
 
+export const SCENE_STYLES = [
+  'gradient',
+  'dunes',
+  'peaks',
+  'ribbons',
+  'bloom',
+  'ocean',
+  'aurora',
+  'eclipse',
+  'topography',
+  'spheres',
+  'swirl',
+] as const;
+export type SceneStyle = (typeof SCENE_STYLES)[number];
+
+export const SCENE_STYLE_LABELS: Record<SceneStyle, string> = {
+  gradient: 'Gradient (classic)',
+  dunes: 'Dunes',
+  peaks: 'Peaks and lake',
+  ribbons: 'Silk ribbons',
+  bloom: 'Colour bloom',
+  ocean: 'Ocean horizon',
+  aurora: 'Aurora sky',
+  eclipse: 'Eclipse disc',
+  topography: 'Contour map',
+  spheres: 'Glass spheres',
+  swirl: 'Swirl fan',
+};
+
 export type WallpaperMode = 'live' | 'still';
 export type Quality = 1080 | 1440 | 2160;
 
@@ -54,6 +83,10 @@ export interface Scene {
   tagline?: string;
   category: SceneCategory;
   colors: [string, string, string];
+  /** Backdrop painter. Defaults to 'gradient' for older saved scenes. */
+  style: SceneStyle;
+  /** false keeps the scene still: cards, previews and live desktop hold one frame. */
+  animated: boolean;
   /** Gradient direction in degrees. 0 = left to right, 90 = top to bottom. */
   angle: number;
   image: ImageLayer | null;

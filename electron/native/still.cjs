@@ -168,7 +168,7 @@ function explainMacError(raw) {
   ) {
     return (
       'macOS blocked wallpaper access. Open System Settings → Privacy & Security → Automation ' +
-      'and allow oninon to control System Events, then try again.'
+      'and allow Oninon to control System Events, then try again.'
     );
   }
   if (lower.includes('-600') || lower.includes("isn't running")) {
@@ -189,7 +189,7 @@ async function applyMac(filePath) {
 
 /**
  * True inside the ChromeOS "Linux development environment" (Crostini). ChromeOS does not
- * let Linux apps set the desktop wallpaper, so oninon saves a PNG there instead.
+ * let Linux apps set the desktop wallpaper, so Oninon saves a PNG there instead.
  */
 function detectChromeOS(env = process.env, existsSync = fs.existsSync, hostname = os.hostname()) {
   if (String(env.CHROMEOS_RELEASE_NAME || '').trim()) return true;
@@ -258,7 +258,7 @@ function describeLinuxFailure(env, errors) {
   if (!errors.length) {
     return (
       `No supported wallpaper tool was found for this Linux desktop (detected: ${desktop}). ` +
-      'oninon supports GNOME, KDE Plasma, Xfce, Cinnamon, MATE, LXQt, LXDE, Sway and Hyprland. ' +
+      'Oninon supports GNOME, KDE Plasma, Xfce, Cinnamon, MATE, LXQt, LXDE, Sway and Hyprland. ' +
       'For other window managers, install feh or nitrogen and try again.'
     );
   }
@@ -312,7 +312,7 @@ async function applyStillWallpaper(filePath) {
         return {
           ok: false,
           message:
-            'ChromeOS controls its own wallpaper. Save the image as a PNG in oninon and set it from Settings → Wallpaper.',
+            'ChromeOS controls its own wallpaper. Save the image as a PNG in Oninon and set it from Settings → Wallpaper.',
         };
       }
       return await applyLinux(filePath);

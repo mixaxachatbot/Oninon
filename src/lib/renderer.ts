@@ -1,4 +1,5 @@
 import type { Scene } from '../types';
+import { drawStyleScene } from './backdrops';
 import { clamp, clamp01, lighten, mix, rgba } from './color';
 import { mulberry32, toSeed } from './random';
 
@@ -500,6 +501,7 @@ export function renderScene(
   ctx.imageSmoothingQuality = 'high';
 
   const hasImage = drawBackdrop(ctx, scene, w, h, images);
+  if (!hasImage) drawStyleScene(ctx, scene, w, h, t);
   drawAmbient(ctx, scene, w, h, t, hasImage);
   drawOrbs(ctx, scene, w, h, t);
   drawWaves(ctx, scene, w, h, t);

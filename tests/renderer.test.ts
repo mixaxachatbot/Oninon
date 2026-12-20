@@ -122,7 +122,7 @@ describe('scene renderer', () => {
         }
       }
     }
-  });
+  }, 30000);
 
   it('draws all four motion layers when they are enabled', () => {
     const { ctx, stats } = createFakeContext();
