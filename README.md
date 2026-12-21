@@ -99,6 +99,8 @@ Oninon updates itself. You do not need to open the releases page again after the
 | **Linux** | GNOME, KDE Plasma, Xfce, Cinnamon, MATE, LXQt, LXDE, Sway and Hyprland backends, with `feh` / `nitrogen` fallback | Desktop-level window (`type: 'desktop'`) |
 | **Chromebook** | ChromeOS owns the wallpaper: Oninon saves a PNG in `Pictures/oninon` inside Linux files, or downloads a PNG in the browser version, then you pick it in **Settings → Wallpaper → Custom** | Not available on ChromeOS; the live scene plays only inside the Oninon editor window or browser tab |
 
+**macOS note:** Oninon Rust 1.2.3 and newer place the live window just above the desktop picture (`kCGDesktopWindowLevel - 1`). Earlier Rust builds placed it behind the wallpaper, so live scenes such as Pink Sunset Grid did not show on Mac.
+
 Live desktop covers the **primary display** and runs while Oninon is open (you can minimize the window). On Windows and Linux, closing the editor stops the live wallpaper and exits; on macOS the live wallpaper continues while the app stays in the dock. If live mode cannot start, the app falls back to setting a still wallpaper and tells you why. Live mode does not change your desktop wallpaper: when you quit, the live layer closes and your own wallpaper is right there again. If you set a still wallpaper from Oninon, Oninon remembers the wallpaper you had before and puts it back when you quit on Windows. If the app finds Oninon's old still frame on the desktop at startup, it restores your wallpaper then.
 
 ## Chromebook
