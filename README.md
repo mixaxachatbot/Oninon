@@ -2,7 +2,7 @@
 
 Oninon is a wallpaper studio for **Windows 11, macOS, Linux and Chromebook**, built in the spirit of Wallpaper Engine. It ships with 41 scenes painted in code: animated and still, from dunes and peaks to aurora and contour maps. Colours are muted and natural, and every scene gets a paper-like texture, fine grain and a warm print tone so it looks painted, not plastic. Start from a scene or your own image, tune it in the Studio, then set it as a live animated desktop or a crisp still wallpaper.
 
-The app itself is black and white, so the backgrounds are the only colour on screen.
+The app itself is black and white, so the backgrounds are the only colour on screen. Beyond wallpapers, Oninon includes a built-in **PC Optimizer** (performance mode, clean-up and **Fake OLED** for any monitor) and an **Add-ons** page with tweaks for Windows, Linux and macOS such as a transparent taskbar, an auto-hide Dock and faster window animations.
 
 <!-- current-version:start -->
 **Current version:** `v1.2.2` · [See what is new in v1.2.2](https://github.com/mixaxachatbot/backround-maker/releases/tag/v1.2.2)
