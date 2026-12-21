@@ -123,10 +123,14 @@ jobs:
             release/*.deb
           if-no-files-found: error
 
+  # Both macOS jobs run on the Intel runner pool. macos-latest is an arm64 runner and its
+  # queue can stay full for a long time, so jobs are cancelled before they start. The
+  # Intel runners are a separate pool, and both jobs build or cross-build arm64 and x64
+  # files on any Mac.
   macos:
     name: Build (macos)
     needs: prepare
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
@@ -162,7 +166,7 @@ jobs:
   rust-macos:
     name: Build Rust (${{ matrix.name }})
     needs: prepare
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     strategy:
       fail-fast: false
       matrix:
