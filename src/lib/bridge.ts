@@ -1,10 +1,16 @@
 import type {
+  AddonResult,
   AppInfo,
   ApplyResult,
   ApplyWallpaperPayload,
   DesktopBridge,
   ExportResult,
+  FakeOledPayload,
+  FakeOledResult,
+  FakeOledState,
   LivePayload,
+  OptimizerCleanResult,
+  OptimizerInfoResult,
   UpdateState,
   WallpaperState,
 } from '../types';
@@ -118,6 +124,33 @@ function createWebBridge(): DesktopBridge {
     retryUpdate: async (): Promise<UpdateState> => currentUpdate,
     restartUpdate: async (): Promise<UpdateState> => currentUpdate,
     onUpdateState: () => () => undefined,
+    runAddon: async (): Promise<AddonResult> => ({
+      ok: false,
+      message:
+        'Add-ons run in the Oninon desktop app. Download the script here and run it, or open Oninon on your computer.',
+    }),
+    optimizerInfo: async (): Promise<OptimizerInfoResult> => {
+      const memory = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+      return {
+        cores: typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : 0,
+        memoryMb: typeof memory === 'number' ? memory * 1024 : 0,
+        freeMemoryMb: 0,
+      };
+    },
+    optimizerClean: async (): Promise<OptimizerCleanResult> => ({
+      ok: true,
+      freedBytes: 0,
+      removed: 0,
+      message: 'Oninon cleared its preview cache. Disk clean-up runs in the desktop app.',
+    }),
+    setFakeOled: async (payload: FakeOledPayload): Promise<FakeOledResult> => ({
+      ok: true,
+      state: { active: payload.enabled, dim: payload.dim, vignette: payload.vignette },
+      message: payload.enabled
+        ? 'Fake OLED is on for Oninon previews. The desktop app also adds the whole-screen overlay.'
+        : undefined,
+    }),
+    getFakeOled: async (): Promise<FakeOledState> => ({ active: false }),
   };
 }
 
@@ -129,6 +162,10 @@ export const isDesktopApp = Boolean(window.oninon);
 
 export function isLiveWindow(): boolean {
   return new URLSearchParams(window.location.search).has('live');
+}
+
+export function isOledWindow(): boolean {
+  return new URLSearchParams(window.location.search).has('oled');
 }
 
 export function platformLabel(platform: string): string {

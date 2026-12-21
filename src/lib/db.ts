@@ -108,3 +108,11 @@ export async function storePreview(key: string, dataUrl: string): Promise<void> 
   const database = await getDatabase();
   await database.put('previews', dataUrl, key);
 }
+
+/** Remove every cached card preview and return how many were stored. */
+export async function clearPreviews(): Promise<number> {
+  const database = await getDatabase();
+  const count = await database.count('previews');
+  await database.clear('previews');
+  return count;
+}

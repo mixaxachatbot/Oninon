@@ -86,5 +86,20 @@
     onStateChange: function (callback) {
       return listen('wallpaper:state-changed', callback);
     },
+    runAddon: function (id, enable) {
+      return invoke('addon_run', { id: id, enable: enable });
+    },
+    optimizerInfo: function () {
+      return invoke('optimizer_info');
+    },
+    optimizerClean: function (target) {
+      return invoke('optimizer_clean', { target: target });
+    },
+    setFakeOled: function (payload) {
+      return invoke('fake_oled_set', { payload: payload });
+    },
+    getFakeOled: function () {
+      return invoke('fake_oled_get');
+    },
   };
 })();

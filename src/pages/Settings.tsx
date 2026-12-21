@@ -207,7 +207,7 @@ export function SettingsPage({ info, onShowIntro, onOpenErrors }: SettingsPagePr
             </span>
             <div>
               <h2 id="account-heading">Account</h2>
-              <p>Sign in with Google, GitHub or Apple through Freebuff to share scenes in the Community.</p>
+              <p>Sign in with Google, GitHub, Apple or Freebuff to share scenes and download scenes in the Community.</p>
             </div>
           </div>
 
@@ -277,8 +277,8 @@ export function SettingsPage({ info, onShowIntro, onOpenErrors }: SettingsPagePr
               ) : null}
               <p className="settings-note">
                 {isDesktopApp
-                  ? 'Oninon opens the sign-in page in your browser. Sign in with Google, GitHub or Apple through Freebuff, then go back to Oninon.'
-                  : 'On the next screen, choose Google, GitHub or Apple through Freebuff. The sign-in page keeps your password private; Oninon only sees your name, email and picture.'}
+                  ? 'Oninon opens the sign-in page in your browser. Choose Google, GitHub or Freebuff there, then go back to Oninon.'
+                  : 'On the next screen, choose Google, GitHub or Freebuff. The sign-in page keeps your password private; Oninon only sees your name, email and picture.'}
               </p>
             </div>
           ) : (

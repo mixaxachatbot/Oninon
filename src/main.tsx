@@ -5,7 +5,9 @@ import '@fontsource-variable/space-grotesk';
 import './styles.css';
 import { App } from './App';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { isLiveWindow } from './lib/bridge';
+import { OledOverlay } from './components/OledOverlay';
+import { isLiveWindow, isOledWindow } from './lib/bridge';
+import { applyFakeOledToDocument } from './lib/fakeOled';
 import { ToastProvider } from './state/ToastContext';
 import { LibraryProvider } from './state/LibraryContext';
 import { AccountProvider } from './state/AccountContext';
@@ -13,6 +15,7 @@ import { installErrorCapture } from './lib/errorLog';
 import { applyCachedTheme } from './lib/theme';
 
 applyCachedTheme();
+applyFakeOledToDocument();
 
 // Make the hosted web version installable as an app and usable offline. Desktop apps
 // (Electron and Rust) load their files locally, so they do not register a service worker.
@@ -34,7 +37,14 @@ const LiveWallpaper = lazy(() =>
 
 const root = createRoot(container);
 
-if (isLiveWindow()) {
+if (isOledWindow()) {
+  // Fake OLED overlay window: a tiny click-through dim and vignette layer, no app UI.
+  root.render(
+    <StrictMode>
+      <OledOverlay />
+    </StrictMode>,
+  );
+} else if (isLiveWindow()) {
   root.render(
     <StrictMode>
       <ErrorBoundary>

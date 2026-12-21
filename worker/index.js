@@ -2,7 +2,7 @@
  * Oninon hosted worker.
  *
  * Serves the static web app plus:
- *   /signin              Oninon sign-in page (Sign in with Freebuff, or Google/GitHub if configured)
+ *   /signin              Oninon sign-in page (Google, GitHub and Freebuff buttons)
  *   /auth/freebuff/*     Session routes handled by @freebuff/auth
  *   /auth/desktop/*      Browser sign-in handoff for the desktop app (loopback callback)
  *   /api/community       Shared community wallpapers (D1)
@@ -825,12 +825,18 @@ function signInPage(env, returnTo, error) {
   const githubReady = providerReady(env, 'github');
   const errors = {
     freebuff_setup: 'Sign in with Freebuff is not ready on this server yet. Try again later.',
-    google_setup: 'Google sign-in is not set up on this server yet. Use Continue with Freebuff.',
-    github_setup: 'GitHub sign-in is not set up on this server yet. Use Continue with Freebuff.',
+    google_setup:
+      'Google sign-in is not set up on this server yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Sites → Secrets (callback path /auth/google/callback), or use Continue with Freebuff for now.',
+    github_setup:
+      'GitHub sign-in is not set up on this server yet. Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in Sites → Secrets (callback path /auth/github/callback), or use Continue with Freebuff for now.',
     provider_failed: 'Sign-in did not finish. Please try again.',
     cancelled: 'Sign-in was cancelled.',
     state: 'The sign-in page expired. Please try again.',
   };
+  const missingProviders = [!googleReady ? 'Google' : '', !githubReady ? 'GitHub' : ''].filter(Boolean);
+  const setupNote = missingProviders.length
+    ? `<p class="note setup">${missingProviders.join(' and ')} sign-in is not set up on this server yet. Use Continue with Freebuff for now.</p>`
+    : '';
   const alert = error && errors[error] ? `<p class="alert" role="alert">${errors[error]}</p>` : '';
   // Real Google G in one colour (black on the white button).
   const googleMark =
@@ -860,6 +866,7 @@ h1{margin:0 0 8px;font-family:Georgia,"Times New Roman",serif;font-size:32px;fon
 .provider.secondary:hover{border-color:rgba(255,255,255,.5);background:rgba(255,255,255,.05)}
 .alert{margin:0 0 16px;padding:10px 12px;border:1px solid rgba(255,255,255,.18);border-radius:10px;background:rgba(255,255,255,.06);color:#e4e4e7;font-size:12.5px;line-height:1.5}
 .note{margin:18px 0 0;color:#71717a;font-size:11.5px;line-height:1.55}
+.note.setup{margin:2px 0 0;padding:9px 11px;border:1px solid rgba(255,255,255,.12);border-radius:10px;color:#a1a1aa;font-size:11.5px}
 .back{display:inline-block;margin-top:18px;color:#a1a1aa;font-size:12.5px;text-decoration:none}
 .back:hover{color:#f4f4f5}
 </style>
@@ -871,8 +878,9 @@ h1{margin:0 0 8px;font-family:Georgia,"Times New Roman",serif;font-size:32px;fon
   <p class="sub">Sign in to Oninon to share scenes in the Community.</p>
   ${alert}
   <a class="provider primary" href="${freebuffUrl}">Continue with Freebuff</a>
-  ${googleReady ? `<a class="provider secondary" href="${googleUrl}">${googleMark}Continue with Google</a>` : ''}
-  ${githubReady ? `<a class="provider secondary" href="${githubUrl}">${githubMark}Continue with GitHub</a>` : ''}
+  <a class="provider secondary" href="${googleUrl}">${googleMark}Continue with Google</a>
+  <a class="provider secondary" href="${githubUrl}">${githubMark}Continue with GitHub</a>
+  ${setupNote}
   <p class="note">Freebuff signs you in with Google, GitHub or Apple on their own secure page. Oninon never sees your password.</p>
   <a class="back" href="/#settings">← Back to Oninon</a>
 </main>
@@ -912,7 +920,8 @@ async function startDesktopAuth(request, env) {
   );
   const cookie = `${DESKTOP_COOKIE}=${sealed}; Path=/auth; HttpOnly; Secure; SameSite=Lax; Max-Age=${DESKTOP_COOKIE_MAX_AGE}`;
   const finish = encodeURIComponent('/auth/desktop/finish');
-  return withCookies(`/auth/freebuff/signin?returnTo=${finish}`, [cookie], 302);
+  // Show the Oninon sign-in page so Google, GitHub and Freebuff all work for the desktop app.
+  return withCookies(`/signin?returnTo=${finish}`, [cookie], 302);
 }
 
 /** After Freebuff sign-in: create a signed app token and hand it to the loopback listener. */

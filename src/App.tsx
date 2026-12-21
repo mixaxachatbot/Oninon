@@ -9,7 +9,15 @@ import {
   type CSSProperties,
 } from 'react';
 import { LoaderCircle } from 'lucide-react';
-import type { AppInfo, Asset, ExportOptions, Scene, UpdateState, WallpaperState } from './types';
+import type {
+  AppInfo,
+  Asset,
+  CommunityItem,
+  ExportOptions,
+  Scene,
+  UpdateState,
+  WallpaperState,
+} from './types';
 import { PRESETS } from './data/presets';
 import { bridge, isDesktopApp } from './lib/bridge';
 import {
@@ -46,6 +54,12 @@ const ErrorsPage = lazy(() =>
 );
 const SettingsPage = lazy(() =>
   import('./pages/Settings').then((module) => ({ default: module.SettingsPage })),
+);
+const OptimizerPage = lazy(() =>
+  import('./pages/Optimizer').then((module) => ({ default: module.OptimizerPage })),
+);
+const AddonsPage = lazy(() =>
+  import('./pages/Addons').then((module) => ({ default: module.AddonsPage })),
 );
 
 function PageLoading() {
@@ -86,7 +100,16 @@ function sceneContentKey(scene: Scene): string {
   });
 }
 
-const PAGES: Page[] = ['explore', 'community', 'studio', 'library', 'errors', 'settings'];
+const PAGES: Page[] = [
+  'explore',
+  'community',
+  'studio',
+  'library',
+  'optimizer',
+  'addons',
+  'errors',
+  'settings',
+];
 
 const SPARK_COLORS = ['var(--accent)', '#ffffff', '#ffd166', '#7fe7ff', '#ff8fc7', '#b6ff8a'];
 const SPARKS = Array.from({ length: 22 }, (_, index) => {
@@ -600,6 +623,17 @@ export function App() {
     [downloadSceneInternal],
   );
 
+  const handleDownloadCommunityScene = useCallback(
+    (item: CommunityItem) => {
+      void downloadSceneInternal(
+        item.scene,
+        `download:community:${item.id}`,
+        startTimeForScene(item.scene),
+      );
+    },
+    [downloadSceneInternal],
+  );
+
   const handleDownloadAsset = useCallback(
     async (asset: Asset) => {
       const key = `download:asset:${asset.id}`;
@@ -738,7 +772,15 @@ export function App() {
                     onDownloadAsset={(asset) => void handleDownloadAsset(asset)}
                   />
                 ) : null}
-                {page === 'community' ? <CommunityPage onOpenScene={openCommunityScene} /> : null}
+                {page === 'community' ? (
+                  <CommunityPage
+                    onOpenScene={openCommunityScene}
+                    onDownloadScene={handleDownloadCommunityScene}
+                    downloadingKey={downloadingKey}
+                  />
+                ) : null}
+                {page === 'optimizer' ? <OptimizerPage info={info} /> : null}
+                {page === 'addons' ? <AddonsPage info={info} /> : null}
                 {page === 'errors' ? <ErrorsPage info={info} currentPage={page} /> : null}
                 {page === 'settings' ? (
                   <SettingsPage

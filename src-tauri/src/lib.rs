@@ -1,5 +1,6 @@
 mod auth;
 mod live;
+mod tuning;
 mod wallpaper;
 
 #[cfg(target_os = "macos")]
@@ -408,6 +409,7 @@ pub fn run() {
                 {
                     let _ = api;
                     live::stop(window.app_handle());
+                    tuning::stop_fake_oled(window.app_handle());
                 }
             }
         })
@@ -421,7 +423,12 @@ pub fn run() {
             auth_sign_out,
             export_image,
             wallpaper_apply,
-            wallpaper_stop_live
+            wallpaper_stop_live,
+            tuning::addon_run,
+            tuning::optimizer_info,
+            tuning::optimizer_clean,
+            tuning::fake_oled_set,
+            tuning::fake_oled_get
         ])
         .build(tauri::generate_context!())
         .expect("Oninon Rust could not start")
@@ -448,6 +455,7 @@ pub fn run() {
                     let _ = api;
                     live::stop(app_handle);
                 }
+                tuning::stop_fake_oled(app_handle);
             }
             #[cfg(target_os = "macos")]
             RunEvent::Reopen { .. } => {

@@ -1,5 +1,5 @@
 import type { Scene } from '../types';
-import { loadPreviews, storePreview } from './db';
+import { clearPreviews, loadPreviews, storePreview } from './db';
 
 // Bump this when the scene renderer changes, so old cached previews are not shown.
 const PREVIEW_VERSION = 'v1';
@@ -36,5 +36,14 @@ export async function writePreviewCache(key: string, dataUrl: string): Promise<v
     await storePreview(key, dataUrl);
   } catch {
     // The preview stays in memory for this session.
+  }
+}
+
+/** Delete all saved card previews (PC Optimizer). Returns how many were removed. */
+export async function clearPreviewCache(): Promise<number> {
+  try {
+    return await clearPreviews();
+  } catch {
+    return 0;
   }
 }

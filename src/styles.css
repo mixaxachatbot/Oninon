@@ -4590,6 +4590,994 @@ body.live-mode {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* PC Optimizer, Add-ons and Fake OLED                                */
+/* ------------------------------------------------------------------ */
+
+/* Performance mode: stop the aurora, shimmer and card motion. */
+html[data-perf='on'] .app-shell {
+  animation: none;
+}
+html[data-perf='on'] .app-shell *,
+html[data-perf='on'] .app-shell *::before,
+html[data-perf='on'] .app-shell *::after {
+  animation: none !important;
+  transition-duration: 0.01ms !important;
+}
+
+/* Fake OLED on the website and inside the app windows. */
+html[data-oled='on'] canvas {
+  filter: var(--oled-filter, contrast(1.1) saturate(1.15) brightness(0.95));
+}
+
+html[data-oled='on'] #root::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at center, rgba(0, 0, 0, 0) 50%, rgba(0, 0, 0, var(--oled-vignette, 0.3)) 100%),
+    rgba(0, 0, 0, var(--oled-dim, 0.12));
+}
+
+/* Fake OLED overlay window (a click-through layer over the whole desktop). */
+html.oled-mode,
+body.oled-mode {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: transparent !important;
+  cursor: none;
+  user-select: none;
+}
+
+html.oled-mode #root::after {
+  display: none;
+}
+
+.oled-overlay,
+.oled-overlay-dim,
+.oled-overlay-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+.oled-overlay {
+  background: transparent;
+}
+
+/* Page header bits */
+.addon-device-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text-soft);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Add-ons page */
+.addon-hint {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 16px 18px;
+  margin-bottom: 22px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--text-soft);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.addon-hint svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--accent);
+}
+
+.addon-hint p {
+  margin: 0;
+}
+
+.addon-toolbar {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.addon-toolbar .kind-switch {
+  flex-wrap: wrap;
+  height: auto;
+}
+
+.addon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 16px;
+}
+
+.addon-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: var(--shadow-card);
+  transition:
+    transform 0.22s ease,
+    border-color 0.22s ease,
+    box-shadow 0.22s ease;
+}
+
+.addon-card:hover {
+  transform: translateY(-3px);
+  border-color: var(--line-strong);
+}
+
+.addon-card.is-on {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line-strong));
+}
+
+.addon-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.addon-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(var(--ink-rgb), 0.04);
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.addon-badge-win32 {
+  color: #7fc4ff;
+  border-color: rgba(127, 196, 255, 0.32);
+}
+
+.addon-badge-linux {
+  color: #ffd27a;
+  border-color: rgba(255, 210, 122, 0.32);
+}
+
+.addon-badge-darwin {
+  color: #d7d7dc;
+  border-color: rgba(var(--ink-rgb), 0.3);
+}
+
+[data-theme='light'] .addon-badge-win32 {
+  color: #1a5fb4;
+}
+[data-theme='light'] .addon-badge-linux {
+  color: #946200;
+}
+
+.addon-badge-on {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-soft);
+}
+
+.addon-card h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.addon-blurb {
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.addon-detail {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.addon-note {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(var(--ink-rgb), 0.04);
+  color: var(--faint);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.addon-status {
+  display: flex;
+  gap: 7px;
+  align-items: flex-start;
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.addon-status svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.addon-status.is-ok {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.addon-status.is-error {
+  background: rgba(255, 110, 110, 0.12);
+  color: #ffb4b4;
+}
+
+[data-theme='light'] .addon-status.is-error {
+  color: #a12626;
+}
+
+.addon-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 12px;
+}
+
+.addon-other-os {
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.addon-download {
+  margin-left: auto;
+}
+
+.addon-foot {
+  margin-top: 22px;
+  padding: 16px 18px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 16px;
+  color: var(--text-soft);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.addon-foot p {
+  margin: 0;
+}
+
+/* PC Optimizer */
+.opt-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.opt-stat {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel);
+}
+
+.opt-stat.is-on {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line-strong));
+  background:
+    linear-gradient(180deg, var(--accent-soft), transparent 70%),
+    var(--panel);
+}
+
+.opt-stat-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(var(--ink-rgb), 0.04);
+  color: var(--text);
+}
+
+.opt-stat > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.opt-stat-label {
+  color: var(--faint);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.opt-stat strong {
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.opt-stat small {
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.opt-card {
+  margin-bottom: 20px;
+  padding: 22px 24px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--panel);
+  box-shadow: var(--shadow-card);
+}
+
+.opt-card-head {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  margin-bottom: 16px;
+}
+
+.opt-card-head h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.opt-card-head p {
+  margin: 0;
+  max-width: 70ch;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.opt-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.opt-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel-soft);
+}
+
+.opt-action > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.opt-action strong {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.opt-action span {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.opt-action-status {
+  color: var(--text-soft);
+  font-size: 12px;
+  font-style: normal;
+  line-height: 1.5;
+}
+
+.opt-action .btn {
+  flex: 0 0 auto;
+}
+
+.opt-footnote {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 14px 0 0;
+  color: var(--faint);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.opt-footnote svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+/* Fake OLED */
+.oled-card {
+  position: relative;
+  padding: 26px 26px 28px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background:
+    radial-gradient(720px 300px at 0% 0%, rgba(var(--ink-rgb), 0.07), transparent 70%),
+    var(--panel);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+
+.oled-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.oled-head h2 {
+  margin: 8px 0 6px;
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.oled-head p {
+  margin: 0;
+  max-width: 74ch;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.oled-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: rgba(var(--ink-rgb), 0.04);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.oled-state .status-dot {
+  background: var(--faint);
+  opacity: 1;
+}
+
+.oled-state.is-on {
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.oled-state.is-on .status-dot {
+  background: var(--accent);
+  animation: badge-pulse 2s ease-in-out infinite;
+}
+
+.oled-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.oled-step {
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: rgba(var(--ink-rgb), 0.022);
+}
+
+.oled-step-head {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin-bottom: 14px;
+}
+
+.oled-step-num {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.oled-step-head h3 {
+  margin: 2px 0 3px;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.oled-step-head p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.oled-types {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 10px;
+}
+
+.oled-type {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel-soft);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.18s ease,
+    background 0.18s ease,
+    transform 0.18s ease;
+}
+
+.oled-type:hover {
+  border-color: var(--line-strong);
+  transform: translateY(-2px);
+}
+
+.oled-type strong {
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.oled-type span {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.oled-type.is-active {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+
+.oled-current-hint {
+  display: flex;
+  gap: 7px;
+  align-items: flex-start;
+  margin: 12px 0 8px;
+  color: var(--text-soft);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.oled-current-hint svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--accent);
+}
+
+.oled-check-toggle svg {
+  transition: transform 0.2s ease;
+}
+
+.oled-check {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+  animation: page-in 0.25s ease;
+}
+
+.oled-check-col {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+.oled-check-col.is-device {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line-strong));
+}
+
+.oled-check-col h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.oled-check-col h4 span {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--text-soft);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.oled-check-col ol {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.oled-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.oled-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.oled-field-wide {
+  grid-column: 1 / -1;
+}
+
+.oled-field > span {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+
+.oled-field input {
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--panel-soft);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 13.5px;
+  outline: none;
+  transition:
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.oled-field input::placeholder {
+  color: var(--faint);
+}
+
+.oled-field input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.oled-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.oled-readout {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.oled-readout > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-soft);
+}
+
+.oled-readout span {
+  color: var(--faint);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.oled-readout strong {
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.oled-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.oled-sample {
+  position: relative;
+  min-height: 220px;
+  border-radius: 16px;
+  border: 1px solid var(--line-strong);
+  background: #05070d;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.oled-sample-scene {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, #1b2a55 0%, #4b2f6b 46%, #c46a4a 72%, #f2b26a 100%);
+}
+
+.oled-sample-glow {
+  position: absolute;
+  left: 62%;
+  top: 44%;
+  width: 86px;
+  height: 86px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffe9b0 0%, #ffb45e 42%, rgba(255, 160, 80, 0) 72%);
+  transform: translate(-50%, -50%);
+}
+
+.oled-sample-hill {
+  position: absolute;
+  left: -10%;
+  right: -10%;
+  bottom: -32%;
+  height: 70%;
+  border-radius: 50% 50% 0 0;
+  background: linear-gradient(180deg, #131b33 0%, #05070d 80%);
+}
+
+.oled-sample-hill.is-back {
+  left: 18%;
+  right: -34%;
+  bottom: -22%;
+  height: 68%;
+  background: linear-gradient(180deg, #26335c 0%, #0a1020 80%);
+  opacity: 0.9;
+}
+
+.oled-sample-dim,
+.oled-sample-vig {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.oled-sample-tag {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  max-width: calc(100% - 24px);
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.55);
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  backdrop-filter: blur(8px);
+}
+
+.oled-result-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.oled-strengths {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.oled-strength {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-soft);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.18s ease,
+    background 0.18s ease;
+}
+
+.oled-strength:hover {
+  border-color: var(--line-strong);
+}
+
+.oled-strength strong {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.oled-strength span {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.oled-strength.is-active {
+  border-color: color-mix(in srgb, var(--accent) 60%, transparent);
+  background: var(--accent-soft);
+}
+
+.oled-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.oled-metrics > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-soft);
+}
+
+.oled-metrics dt {
+  color: var(--faint);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.oled-metrics dd {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.oled-cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.oled-note {
+  flex: 1 1 280px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.oled-message {
+  display: flex;
+  gap: 7px;
+  align-items: flex-start;
+  margin: 12px 0 0;
+  color: var(--text-soft);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.oled-message svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--accent);
+}
+
+.community-actions {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 760px) {
+  .oled-result {
+    grid-template-columns: 1fr;
+  }
+
+  .opt-action {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .oled-card {
+    padding: 20px 16px 22px;
+  }
+
+  .opt-card {
+    padding: 18px 16px;
+  }
+}
+
+@media (max-width: 520px) {
+  .oled-strengths {
+    grid-template-columns: 1fr;
+  }
+
+  .addon-download {
+    margin-left: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

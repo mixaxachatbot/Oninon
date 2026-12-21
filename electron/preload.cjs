@@ -19,6 +19,11 @@ contextBridge.exposeInMainWorld('oninon', {
   getUpdateState: () => ipcRenderer.invoke('updates:get-state'),
   retryUpdate: () => ipcRenderer.invoke('updates:retry'),
   restartUpdate: () => ipcRenderer.invoke('updates:install'),
+  runAddon: (id, enable) => ipcRenderer.invoke('addons:run', { id, enable }),
+  optimizerInfo: () => ipcRenderer.invoke('optimizer:info'),
+  optimizerClean: (target) => ipcRenderer.invoke('optimizer:clean', { target }),
+  setFakeOled: (payload) => ipcRenderer.invoke('oled:set', payload),
+  getFakeOled: () => ipcRenderer.invoke('oled:get'),
   onUpdateState: (callback) => {
     if (typeof callback !== 'function') return () => undefined;
     const listener = (_event, state) => {

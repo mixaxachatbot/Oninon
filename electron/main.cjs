@@ -6,7 +6,8 @@ const fsp = fs.promises;
 const http = require('http');
 const crypto = require('crypto');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const os = require('os');
+const { execFileSync, execFile, spawn } = require('child_process');
 const { pathToFileURL } = require('url');
 const { applyStillWallpaper, detectChromeOS, firstLine } = require('./native/still.cjs');
 const {
@@ -53,6 +54,7 @@ function bootstrap() {
   let desktopRestored = false;
   let quitInstallDone = false;
   let signInPending = null;
+  let oledWindows = [];
 
   // The hosted Oninon worker handles sign-in (Sign in with Freebuff) and the community API.
   const AUTH_ORIGIN = 'https://backround-maker-u9pzqx.freebuff.site';
@@ -715,6 +717,484 @@ function bootstrap() {
   }
 
   /* ---------------------------------------------------------------- */
+  /* Add-ons, PC Optimizer and Fake OLED overlay                      */
+  /* ---------------------------------------------------------------- */
+
+  const WIN_ADVANCED =
+    'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced';
+  const WIN_PERSONALIZE =
+    'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize';
+  const WIN_METRICS = 'HKCU\\Control Panel\\Desktop\\WindowMetrics';
+
+  function runTool(file, args, timeout = 15000) {
+    return new Promise((resolve) => {
+      execFile(file, args, { timeout, windowsHide: true }, (error, stdout, stderr) => {
+        resolve({
+          ok: !error,
+          stdout: String(stdout || ''),
+          stderr: String(stderr || ''),
+          error,
+        });
+      });
+    });
+  }
+
+  function toolError(result, fallback) {
+    const detail = firstLine(
+      result.stderr || result.stdout || (result.error && result.error.message) || '',
+    );
+    return detail ? `${fallback} ${detail}` : fallback;
+  }
+
+  async function restartExplorer() {
+    await runTool('taskkill', ['/f', '/im', 'explorer.exe'], 8000);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    try {
+      const child = spawn('explorer.exe', [], { detached: true, stdio: 'ignore', windowsHide: true });
+      if (typeof child.unref === 'function') child.unref();
+    } catch {
+      // Explorer usually starts again by itself.
+    }
+  }
+
+  async function regSet(key, name, value, type = 'REG_DWORD') {
+    const result = await runTool('reg', ['add', key, '/v', name, '/t', type, '/d', value, '/f']);
+    if (!result.ok) throw new Error(toolError(result, 'Windows could not save the setting.'));
+  }
+
+  async function applyWindowsAddon(id, enable) {
+    const on = enable ? '1' : '0';
+    switch (id) {
+      case 'win-taskbar-transparent':
+        await regSet(WIN_ADVANCED, 'UseOLEDTaskbarTransparency', on);
+        await restartExplorer();
+        return enable
+          ? 'Transparent taskbar is on. Explorer restarted. Windows 11 22H2 or newer is needed for full transparency.'
+          : 'The taskbar is back to its normal look. Explorer restarted.';
+      case 'win-taskbar-end-task':
+        await regSet(WIN_ADVANCED, 'TaskbarEndTask', on);
+        await restartExplorer();
+        return enable
+          ? 'Right-click a taskbar button to see End task. Explorer restarted.'
+          : 'End task is removed from the taskbar menu. Explorer restarted.';
+      case 'win-transparency':
+        await regSet(WIN_PERSONALIZE, 'EnableTransparency', on);
+        await restartExplorer();
+        return enable
+          ? 'Windows transparency effects are on. Explorer restarted.'
+          : 'Windows transparency effects are off. Explorer restarted.';
+      case 'win-dark-mode':
+        await regSet(WIN_PERSONALIZE, 'AppsUseLightTheme', enable ? '0' : '1');
+        await regSet(WIN_PERSONALIZE, 'SystemUsesLightTheme', enable ? '0' : '1');
+        return enable
+          ? 'Dark mode is on. Open apps again to see it.'
+          : 'Light mode is on. Open apps again to see it.';
+      case 'win-show-extensions':
+        await regSet(WIN_ADVANCED, 'HideFileExt', enable ? '0' : '1');
+        return enable
+          ? 'File extensions are shown in File Explorer.'
+          : 'File extensions are hidden in File Explorer.';
+      case 'win-animations':
+        await regSet(WIN_METRICS, 'MinAnimate', enable ? '0' : '1', 'REG_SZ');
+        return enable
+          ? 'Window minimize and maximize animations are off.'
+          : 'Window animations are on again.';
+      default:
+        throw new Error('This add-on is not for Windows.');
+    }
+  }
+
+  async function defaultsWrite(domain, key, value, type = '-bool') {
+    const result = await runTool('defaults', ['write', domain, key, type, value]);
+    if (!result.ok) throw new Error(toolError(result, 'macOS could not save the setting.'));
+  }
+
+  async function applyMacAddon(id, enable) {
+    const truth = enable ? 'true' : 'false';
+    switch (id) {
+      case 'mac-dock-autohide':
+        await defaultsWrite('com.apple.dock', 'autohide', truth);
+        await runTool('killall', ['Dock']);
+        return enable
+          ? 'The Dock now hides until you move the pointer to the screen edge.'
+          : 'The Dock is always visible again.';
+      case 'mac-menubar-autohide':
+        await defaultsWrite('NSGlobalDomain', '_HIHideMenuBar', truth);
+        await runTool('killall', ['SystemUIServer']);
+        return enable
+          ? 'The menu bar now hides until you move the pointer to the top edge.'
+          : 'The menu bar is always visible again.';
+      case 'mac-always-show-scrollbars':
+        await defaultsWrite(
+          'NSGlobalDomain',
+          'AppleShowScrollBars',
+          enable ? 'Always' : 'Automatic',
+          '-string',
+        );
+        return enable
+          ? 'Scroll bars are always visible in apps.'
+          : 'Scroll bars show only while scrolling.';
+      case 'mac-faster-windows':
+        await defaultsWrite(
+          'NSGlobalDomain',
+          'NSAutomaticWindowAnimationsEnabled',
+          enable ? 'false' : 'true',
+        );
+        return enable
+          ? 'Window open and close animations are off.'
+          : 'Window animations are on again.';
+      default:
+        throw new Error('This add-on is not for macOS.');
+    }
+  }
+
+  async function hasGsettingsSchema(schema) {
+    const result = await runTool('gsettings', ['list-schemas']);
+    return result.ok && result.stdout.split(/\s+/).includes(schema);
+  }
+
+  async function applyLinuxAddon(id, enable) {
+    switch (id) {
+      case 'linux-transparent-panel': {
+        const xfce = await runTool('xfconf-query', ['-c', 'xfce4-panel', '-l']);
+        if (xfce.ok) {
+          await runTool('xfconf-query', [
+            '-c',
+            'xfce4-panel',
+            '-p',
+            '/panels/panel-1/background-style',
+            '-t',
+            'int',
+            '-s',
+            enable ? '1' : '0',
+          ]);
+          const opacity = await runTool('xfconf-query', [
+            '-c',
+            'xfce4-panel',
+            '-p',
+            '/panels/panel-1/background-opacity',
+            '-t',
+            'int',
+            '-s',
+            enable ? '55' : '100',
+          ]);
+          if (!opacity.ok) {
+            await runTool('xfconf-query', [
+              '-c',
+              'xfce4-panel',
+              '-p',
+              '/panels/panel-1/background-opacity',
+              '-n',
+              '-t',
+              'int',
+              '-s',
+              enable ? '55' : '100',
+            ]);
+          }
+          return enable
+            ? 'The Xfce panel now shows your wallpaper through it.'
+            : 'The Xfce panel is solid again.';
+        }
+        if (await hasGsettingsSchema('org.gnome.shell.extensions.dash-to-dock')) {
+          const result = await runTool('gsettings', [
+            'set',
+            'org.gnome.shell.extensions.dash-to-dock',
+            'background-opacity',
+            enable ? '0.45' : '1.0',
+          ]);
+          if (!result.ok) throw new Error(toolError(result, 'Linux could not change the dock opacity.'));
+          return enable ? 'The dock is now see-through.' : 'The dock is solid again.';
+        }
+        throw new Error('No supported panel found. Works with Xfce or GNOME with Dash to Dock.');
+      }
+      case 'linux-autohide-dock': {
+        if (!(await hasGsettingsSchema('org.gnome.shell.extensions.dash-to-dock'))) {
+          throw new Error('Dash to Dock is not installed.');
+        }
+        const result = await runTool('sh', [
+          '-c',
+          `gsettings set org.gnome.shell.extensions.dash-to-dock autohide ${enable ? 'true' : 'false'} && gsettings set org.gnome.shell.extensions.dash-to-dock dock-fixed ${enable ? 'false' : 'true'}`,
+        ]);
+        if (!result.ok) throw new Error(toolError(result, 'Linux could not change the dock.'));
+        return enable
+          ? 'The dock now hides until the pointer touches the screen edge.'
+          : 'The dock stays on screen again.';
+      }
+      case 'linux-dark-style': {
+        const result = await runTool('gsettings', [
+          'set',
+          'org.gnome.desktop.interface',
+          'color-scheme',
+          enable ? 'prefer-dark' : 'default',
+        ]);
+        if (!result.ok) throw new Error(toolError(result, 'gsettings is not available.'));
+        return enable ? 'GNOME apps now use the dark style.' : 'GNOME apps use the default style again.';
+      }
+      case 'linux-animations': {
+        const result = await runTool('gsettings', [
+          'set',
+          'org.gnome.desktop.interface',
+          'enable-animations',
+          enable ? 'false' : 'true',
+        ]);
+        if (!result.ok) throw new Error(toolError(result, 'gsettings is not available.'));
+        return enable ? 'GNOME animations are off.' : 'GNOME animations are on again.';
+      }
+      default:
+        throw new Error('This add-on is not for Linux.');
+    }
+  }
+
+  async function runAddon(payload) {
+    const id = payload && typeof payload.id === 'string' ? payload.id : '';
+    const enable = Boolean(payload && payload.enable);
+    try {
+      let message;
+      if (process.platform === 'win32') message = await applyWindowsAddon(id, enable);
+      else if (process.platform === 'darwin') message = await applyMacAddon(id, enable);
+      else message = await applyLinuxAddon(id, enable);
+      return { ok: true, message };
+    } catch (error) {
+      return {
+        ok: false,
+        message:
+          firstLine(error && error.message ? error.message : String(error)) ||
+          'The add-on could not be applied.',
+      };
+    }
+  }
+
+  function optimizerInfo() {
+    return {
+      cores: os.cpus().length,
+      memoryMb: Math.round(os.totalmem() / (1024 * 1024)),
+      freeMemoryMb: Math.round(os.freemem() / (1024 * 1024)),
+    };
+  }
+
+  async function directorySize(directory) {
+    let total = 0;
+    let entries = [];
+    try {
+      entries = await fsp.readdir(directory, { withFileTypes: true });
+    } catch {
+      return 0;
+    }
+    for (const entry of entries) {
+      const target = path.join(directory, entry.name);
+      if (entry.isDirectory()) total += await directorySize(target);
+      else if (entry.isFile()) {
+        try {
+          total += (await fsp.stat(target)).size;
+        } catch {
+          // The file went away while we counted.
+        }
+      }
+    }
+    return total;
+  }
+
+  async function cleanTempFiles() {
+    const directory = app.getPath('temp') || os.tmpdir();
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+    let freed = 0;
+    let removed = 0;
+    let entries = [];
+    try {
+      entries = await fsp.readdir(directory, { withFileTypes: true });
+    } catch {
+      return { freedBytes: 0, removed: 0 };
+    }
+    for (const entry of entries.slice(0, 4000)) {
+      const target = path.join(directory, entry.name);
+      try {
+        const stat = await fsp.lstat(target);
+        if (stat.mtimeMs >= cutoff) continue;
+        if (entry.isDirectory()) {
+          const size = await directorySize(target);
+          await fsp.rm(target, { recursive: true, force: true });
+          freed += size;
+          removed += 1;
+        } else if (entry.isFile()) {
+          await fsp.unlink(target);
+          freed += stat.size;
+          removed += 1;
+        }
+      } catch {
+        // Files in use or without access are skipped.
+      }
+    }
+    return { freedBytes: freed, removed };
+  }
+
+  async function cleanAppFiles() {
+    let freed = 0;
+    let removed = 0;
+    try {
+      const cache = session.defaultSession;
+      if (cache && typeof cache.clearCache === 'function') await cache.clearCache();
+    } catch {
+      // Cache clearing is best effort.
+    }
+    const directory = wallpaperDirectory();
+    try {
+      const entries = await fsp.readdir(directory, { withFileTypes: true });
+      const files = entries
+        .filter((entry) => entry.isFile() && /^wallpaper-\d+\.png$/.test(entry.name))
+        .map((entry) => ({ name: entry.name, time: Number(entry.name.match(/\d+/)[0]) }))
+        .sort((a, b) => b.time - a.time);
+      for (const file of files.slice(1)) {
+        const target = path.join(directory, file.name);
+        try {
+          const stat = await fsp.stat(target);
+          await fsp.unlink(target);
+          freed += stat.size;
+          removed += 1;
+        } catch {
+          // Already gone.
+        }
+      }
+    } catch {
+      // No wallpaper folder yet.
+    }
+    return { freedBytes: freed, removed };
+  }
+
+  async function optimizerClean(payload) {
+    const target = payload && payload.target;
+    if (target !== 'temp' && target !== 'app') {
+      return { ok: false, message: 'Unknown clean-up target.' };
+    }
+    const result = target === 'temp' ? await cleanTempFiles() : await cleanAppFiles();
+    return { ok: true, ...result };
+  }
+
+  function clampNumber(value, min, max, fallback) {
+    const number = typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+    return Math.min(max, Math.max(min, number));
+  }
+
+  function oledOverlayUrl(dim, vignette) {
+    const html =
+      '<!doctype html><html><head><meta charset="utf-8"><style>' +
+      'html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;pointer-events:none}' +
+      `.dim{position:fixed;inset:0;background:rgba(0,0,0,${dim})}` +
+      `.vig{position:fixed;inset:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 52%,rgba(0,0,0,${vignette}) 100%)}` +
+      '</style></head><body><div class="dim"></div><div class="vig"></div></body></html>';
+    return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+  }
+
+  function stopFakeOled() {
+    const windows = oledWindows;
+    oledWindows = [];
+    for (const win of windows) {
+      try {
+        if (!win.isDestroyed()) win.destroy();
+      } catch {
+        // Already closed.
+      }
+    }
+  }
+
+  function startFakeOled(dim, vignette) {
+    stopFakeOled();
+    const displays =
+      typeof screen.getAllDisplays === 'function'
+        ? screen.getAllDisplays()
+        : [screen.getPrimaryDisplay()];
+    for (const display of displays) {
+      const bounds = display.bounds;
+      const win = new BrowserWindow({
+        x: bounds.x,
+        y: bounds.y,
+        width: bounds.width,
+        height: bounds.height,
+        frame: false,
+        transparent: true,
+        backgroundColor: '#00000000',
+        hasShadow: false,
+        resizable: false,
+        movable: false,
+        minimizable: false,
+        maximizable: false,
+        fullscreenable: false,
+        skipTaskbar: true,
+        focusable: false,
+        show: false,
+        enableLargerThanScreen: true,
+        roundedCorners: false,
+        title: 'Oninon Fake OLED',
+        webPreferences: {
+          contextIsolation: true,
+          nodeIntegration: false,
+          sandbox: true,
+          devTools: false,
+        },
+      });
+      oledWindows.push(win);
+      win.on('closed', () => {
+        oledWindows = oledWindows.filter((entry) => entry !== win);
+      });
+      try {
+        win.setAlwaysOnTop(true, 'screen-saver');
+      } catch {
+        // Older Electron versions ignore the level argument.
+      }
+      try {
+        win.setVisibleOnAllWorkspaces(true, {
+          visibleOnFullScreen: true,
+          skipTransformProcessType: true,
+        });
+      } catch {
+        // Follows the current Space if this is unavailable.
+      }
+      try {
+        win.setIgnoreMouseEvents(true, { forward: true });
+      } catch {
+        // The overlay stays click-through through the HTML as well.
+      }
+      win.loadURL(oledOverlayUrl(dim, vignette)).catch(() => undefined);
+      win.once('ready-to-show', () => {
+        if (!win.isDestroyed()) win.showInactive();
+      });
+      Promise.resolve().then(() => {
+        try {
+          if (!win.isDestroyed() && !win.isVisible()) win.showInactive();
+        } catch {
+          // The window closed again at once.
+        }
+      });
+    }
+  }
+
+  function setFakeOled(payload) {
+    const enabled = Boolean(payload && payload.enabled);
+    if (!enabled) {
+      stopFakeOled();
+      return { ok: true, state: { active: false } };
+    }
+    const dim = clampNumber(payload && payload.dim, 0, 0.5, 0.14);
+    const vignette = clampNumber(payload && payload.vignette, 0, 0.6, 0.32);
+    try {
+      startFakeOled(dim, vignette);
+      const active = oledWindows.some((win) => !win.isDestroyed());
+      if (!active) {
+        return { ok: false, message: 'No display was found.', state: { active: false } };
+      }
+      return { ok: true, state: { active, dim, vignette } };
+    } catch (error) {
+      stopFakeOled();
+      return {
+        ok: false,
+        message:
+          firstLine(error && error.message ? error.message : String(error)) ||
+          'The Fake OLED overlay could not start.',
+        state: { active: false },
+      };
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
   /* IPC handlers                                                     */
   /* ---------------------------------------------------------------- */
 
@@ -753,6 +1233,33 @@ function bootstrap() {
       clearSessionToken();
       return { ok: true };
     });
+
+    ipcMain.handle('addons:run', (event, payload) => {
+      if (!isMainSender(event)) return { ok: false, message: 'This request is not allowed.' };
+      return runAddon(payload);
+    });
+
+    ipcMain.handle('optimizer:info', (event) =>
+      isMainSender(event)
+        ? optimizerInfo()
+        : { cores: 0, memoryMb: 0, freeMemoryMb: 0 },
+    );
+
+    ipcMain.handle('optimizer:clean', (event, payload) => {
+      if (!isMainSender(event)) return { ok: false, message: 'This request is not allowed.' };
+      return optimizerClean(payload);
+    });
+
+    ipcMain.handle('oled:set', (event, payload) => {
+      if (!isMainSender(event)) {
+        return { ok: false, message: 'This request is not allowed.', state: { active: false } };
+      }
+      return setFakeOled(payload);
+    });
+
+    ipcMain.handle('oled:get', () => ({
+      active: oledWindows.some((win) => !win.isDestroyed()),
+    }));
 
     ipcMain.handle('wallpaper:get-state', () => wallpaperState);
 
@@ -988,6 +1495,7 @@ function bootstrap() {
 
   app.on('before-quit', (event) => {
     isQuitting = true;
+    stopFakeOled();
     if (live) void live.stop(false);
     // A ready update installs now, on quit, without reopening. The window is already closing.
     const installPending = Boolean(

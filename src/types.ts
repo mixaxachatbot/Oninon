@@ -220,6 +220,42 @@ export interface UpdateState {
   message: string;
 }
 
+export interface AddonResult {
+  ok: boolean;
+  message?: string;
+}
+
+export interface OptimizerInfoResult {
+  cores: number;
+  memoryMb: number;
+  freeMemoryMb: number;
+}
+
+export interface OptimizerCleanResult {
+  ok: boolean;
+  freedBytes?: number;
+  removed?: number;
+  message?: string;
+}
+
+export interface FakeOledPayload {
+  enabled: boolean;
+  dim: number;
+  vignette: number;
+}
+
+export interface FakeOledState {
+  active: boolean;
+  dim?: number;
+  vignette?: number;
+}
+
+export interface FakeOledResult {
+  ok: boolean;
+  message?: string;
+  state?: FakeOledState;
+}
+
 export interface DesktopBridge {
   getAppInfo: () => Promise<AppInfo>;
   applyWallpaper: (payload: ApplyWallpaperPayload) => Promise<ApplyResult>;
@@ -235,4 +271,9 @@ export interface DesktopBridge {
   retryUpdate: () => Promise<UpdateState | null>;
   restartUpdate: () => Promise<UpdateState | null>;
   onUpdateState: (callback: (state: UpdateState) => void) => () => void;
+  runAddon: (id: string, enable: boolean) => Promise<AddonResult>;
+  optimizerInfo: () => Promise<OptimizerInfoResult>;
+  optimizerClean: (target: 'temp' | 'app') => Promise<OptimizerCleanResult>;
+  setFakeOled: (payload: FakeOledPayload) => Promise<FakeOledResult>;
+  getFakeOled: () => Promise<FakeOledState>;
 }

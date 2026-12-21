@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Heart, LoaderCircle, RefreshCw, SlidersHorizontal, Users } from 'lucide-react';
+import { Download, Heart, LoaderCircle, RefreshCw, SlidersHorizontal, Users } from 'lucide-react';
 import type { CommunityItem, Scene } from '../types';
 import { SCENE_STYLE_LABELS } from '../types';
 import { apiOrigin, fetchCommunity, likeCommunityScene, signInUrl } from '../lib/api';
@@ -11,6 +11,8 @@ import { useToast } from '../state/ToastContext';
 
 interface CommunityPageProps {
   onOpenScene: (scene: Scene) => void;
+  onDownloadScene: (item: CommunityItem) => void;
+  downloadingKey: string | null;
 }
 
 type KindFilter = 'all' | 'live' | 'still';
@@ -34,7 +36,11 @@ function writeLiked(liked: Set<string>): void {
   }
 }
 
-export function CommunityPage({ onOpenScene }: CommunityPageProps) {
+export function CommunityPage({
+  onOpenScene,
+  onDownloadScene,
+  downloadingKey,
+}: CommunityPageProps) {
   const pushToast = useToast();
   const { user, available, displayName, signIn } = useAccount();
   const [signingIn, setSigningIn] = useState(false);
@@ -302,6 +308,20 @@ export function CommunityPage({ onOpenScene }: CommunityPageProps) {
                         >
                           <Heart size={14} fill={isLiked ? 'currentColor' : 'none'} aria-hidden="true" />
                           {item.likes}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm community-download"
+                          onClick={() => onDownloadScene(item)}
+                          disabled={downloadingKey === `download:community:${item.id}`}
+                          aria-label={`Download ${item.name} as PNG`}
+                        >
+                          {downloadingKey === `download:community:${item.id}` ? (
+                            <LoaderCircle size={14} className="spin" aria-hidden="true" />
+                          ) : (
+                            <Download size={14} aria-hidden="true" />
+                          )}
+                          {downloadingKey === `download:community:${item.id}` ? 'Saving…' : 'Download PNG'}
                         </button>
                         <button
                           type="button"

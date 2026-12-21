@@ -1,8 +1,10 @@
 import {
   Bug,
   Compass,
+  Gauge,
   Images,
   MonitorPlay,
+  Puzzle,
   Settings,
   SlidersHorizontal,
   Square,
@@ -14,7 +16,15 @@ import { useAccount } from '../state/AccountContext';
 import { Logo } from './Logo';
 import { UpdateNotice } from './UpdateNotice';
 
-export type Page = 'explore' | 'community' | 'studio' | 'library' | 'errors' | 'settings';
+export type Page =
+  | 'explore'
+  | 'community'
+  | 'studio'
+  | 'library'
+  | 'optimizer'
+  | 'addons'
+  | 'errors'
+  | 'settings';
 
 interface SidebarProps {
   page: Page;
@@ -38,6 +48,8 @@ const PRIMARY_ITEMS: { page: Page; label: string; icon: typeof Compass }[] = [
 ];
 
 const SECONDARY_ITEMS: { page: Page; label: string; icon: typeof Compass }[] = [
+  { page: 'optimizer', label: 'Optimizer', icon: Gauge },
+  { page: 'addons', label: 'Add-ons', icon: Puzzle },
   { page: 'errors', label: 'Errors', icon: Bug },
   { page: 'settings', label: 'Settings', icon: Settings },
 ];

@@ -99,6 +99,10 @@ class MockBrowserWindow extends Emitter {
     this.opacity = value;
   }
 
+  setAlwaysOnTop(alwaysOnTop: boolean, level?: string): void {
+    (this as Record<string, unknown>).alwaysOnTop = { alwaysOnTop, level };
+  }
+
   setVisibleOnAllWorkspaces(): void {
     // no-op in the mock
   }
@@ -152,7 +156,7 @@ fs.mkdirSync(binDir, { recursive: true });
 fs.mkdirSync(emptyBin, { recursive: true });
 fs.writeFileSync(
   path.join(binDir, 'gsettings'),
-  `#!/bin/sh\nprintf '%s\\n' "$@" >> "$BM_CALL_LOG"\nexit 0\n`,
+  `#!/bin/sh\nprintf '%s\\n' "$@" >> "$BM_CALL_LOG"\nif [ "$1" = "list-schemas" ]; then\n  echo org.gnome.desktop.interface\n  echo org.gnome.shell.extensions.dash-to-dock\nfi\nexit 0\n`,
   { mode: 0o755 },
 );
 
@@ -183,6 +187,7 @@ const appMock: Record<string, any> = Object.assign(new Emitter(), {
     if (name === 'userData') return userData;
     if (name === 'home') return home;
     if (name === 'pictures') return pictures;
+    if (name === 'temp') return path.join(root, 'temp');
     return root;
   },
 });
@@ -212,6 +217,13 @@ const electronMock = {
       size: { width: 1920, height: 1080 },
       scaleFactor: 1,
     }),
+    getAllDisplays: () => [
+      {
+        bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+        size: { width: 1920, height: 1080 },
+        scaleFactor: 1,
+      },
+    ],
   },
   session: {
     defaultSession: {
@@ -304,12 +316,17 @@ describe('Electron main process wiring', () => {
     expect(mainWindow.url.endsWith('/dist/index.html')).toBe(true);
     expect([...ipcHandlers.keys()].sort()).toEqual(
       [
+        'addons:run',
         'app:info',
         'auth:get-token',
         'auth:signin',
         'auth:signout',
         'export:image',
         'live:get-payload',
+        'oled:get',
+        'oled:set',
+        'optimizer:clean',
+        'optimizer:info',
         'updates:get-state',
         'updates:install',
         'updates:retry',
@@ -763,6 +780,118 @@ describe('Electron main process wiring', () => {
     }
   });
 
+  it('applies Linux add-ons through gsettings and refuses add-ons for other systems', async () => {
+    const before = fs.readFileSync(gsettingsLog, 'utf8');
+    const dark = await invoke('addons:run', { id: 'linux-dark-style', enable: true });
+    expect(dark).toEqual({ ok: true, message: 'GNOME apps now use the dark style.' });
+    const dock = await invoke('addons:run', { id: 'linux-transparent-panel', enable: true });
+    expect(dock).toEqual({ ok: true, message: 'The dock is now see-through.' });
+    const animations = await invoke('addons:run', { id: 'linux-animations', enable: true });
+    expect(animations.ok).toBe(true);
+    const hideDock = await invoke('addons:run', { id: 'linux-autohide-dock', enable: true });
+    expect(hideDock.ok).toBe(true);
+    const log = fs.readFileSync(gsettingsLog, 'utf8').slice(before.length);
+    expect(log).toContain('color-scheme\nprefer-dark');
+    expect(log).toContain('background-opacity\n0.45');
+    expect(log).toContain('enable-animations\nfalse');
+    expect(log).toContain('autohide\ntrue');
+
+    await expect(invoke('addons:run', { id: 'linux-dark-style', enable: false })).resolves.toMatchObject({
+      ok: true,
+    });
+    expect(fs.readFileSync(gsettingsLog, 'utf8')).toContain('color-scheme\ndefault');
+
+    const otherSystem = await invoke('addons:run', { id: 'win-dark-mode', enable: true });
+    expect(otherSystem).toEqual({ ok: false, message: 'This add-on is not for Linux.' });
+    await expect(
+      invoke('addons:run', { id: 'linux-dark-style', enable: true }, { sender: {} }),
+    ).resolves.toEqual({ ok: false, message: 'This request is not allowed.' });
+  });
+
+  it('reports optimizer info and cleans old temp files and old app wallpapers', async () => {
+    const info = await invoke('optimizer:info');
+    expect(info.cores).toBeGreaterThan(0);
+    expect(info.memoryMb).toBeGreaterThan(0);
+    expect(info.freeMemoryMb).toBeGreaterThanOrEqual(0);
+    await expect(invoke('optimizer:info', undefined, { sender: {} })).resolves.toEqual({
+      cores: 0,
+      memoryMb: 0,
+      freeMemoryMb: 0,
+    });
+
+    const tempDir = path.join(root, 'temp');
+    fs.mkdirSync(tempDir, { recursive: true });
+    const oldFile = path.join(tempDir, 'old-log.txt');
+    const newFile = path.join(tempDir, 'new-log.txt');
+    fs.writeFileSync(oldFile, 'x'.repeat(2048));
+    fs.writeFileSync(newFile, 'fresh');
+    const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+    fs.utimesSync(oldFile, twoDaysAgo, twoDaysAgo);
+    const cleanedTemp = await invoke('optimizer:clean', { target: 'temp' });
+    expect(cleanedTemp).toEqual({ ok: true, freedBytes: 2048, removed: 1 });
+    expect(fs.existsSync(oldFile)).toBe(false);
+    expect(fs.existsSync(newFile)).toBe(true);
+
+    const before = fs.readdirSync(wallpapersDir).filter((name) => /^wallpaper-\d+\.png$/.test(name));
+    expect(before.length).toBeGreaterThanOrEqual(2);
+    const cleanedApp = await invoke('optimizer:clean', { target: 'app' });
+    expect(cleanedApp.ok).toBe(true);
+    expect(cleanedApp.removed).toBe(before.length - 1);
+    expect(cleanedApp.freedBytes).toBeGreaterThan(0);
+    expect(fs.readdirSync(wallpapersDir).filter((name) => /^wallpaper-\d+\.png$/.test(name))).toHaveLength(1);
+
+    await expect(invoke('optimizer:clean', { target: 'nope' })).resolves.toEqual({
+      ok: false,
+      message: 'Unknown clean-up target.',
+    });
+    await expect(
+      invoke('optimizer:clean', { target: 'temp' }, { sender: {} }),
+    ).resolves.toEqual({ ok: false, message: 'This request is not allowed.' });
+  });
+
+  it('creates a click-through Fake OLED overlay for the display and turns it off again', async () => {
+    const before = MockBrowserWindow.instances.length;
+    const on = await invoke('oled:set', { enabled: true, dim: 0.12, vignette: 0.3 });
+    expect(on).toEqual({ ok: true, state: { active: true, dim: 0.12, vignette: 0.3 } });
+    expect(MockBrowserWindow.instances).toHaveLength(before + 1);
+    const overlay = MockBrowserWindow.instances.at(-1)!;
+    expect(overlay.options).toMatchObject({
+      width: 1920,
+      height: 1080,
+      frame: false,
+      transparent: true,
+      skipTaskbar: true,
+      focusable: false,
+      hasShadow: false,
+    });
+    expect(overlay.ignoreMouse).toBe(true);
+    expect(overlay.isVisible()).toBe(true);
+    expect(overlay.url.startsWith('data:text/html')).toBe(true);
+    expect(decodeURIComponent(overlay.url)).toContain('rgba(0,0,0,0.12)');
+    expect(decodeURIComponent(overlay.url)).toContain('rgba(0,0,0,0.3)');
+    expect((overlay as unknown as Record<string, unknown>).alwaysOnTop).toEqual({
+      alwaysOnTop: true,
+      level: 'screen-saver',
+    });
+    await expect(invoke('oled:get')).resolves.toEqual({ active: true });
+
+    const clamped = await invoke('oled:set', { enabled: true, dim: 99, vignette: -5 });
+    expect(clamped.state).toEqual({ active: true, dim: 0.5, vignette: 0 });
+    expect(overlay.destroyed).toBe(true);
+
+    const off = await invoke('oled:set', { enabled: false });
+    expect(off).toEqual({ ok: true, state: { active: false } });
+    await expect(invoke('oled:get')).resolves.toEqual({ active: false });
+    await expect(
+      invoke('oled:set', { enabled: true }, { sender: {} }),
+    ).resolves.toEqual({
+      ok: false,
+      message: 'This request is not allowed.',
+      state: { active: false },
+    });
+  });
+
+  // Keep this last: closing the main window clears the main sender for all later calls.
   it('stops a live desktop and quits when the main window closes on Linux', async () => {
     const liveResult = await invoke('wallpaper:apply', {
       mode: 'live',

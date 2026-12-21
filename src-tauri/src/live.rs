@@ -44,6 +44,7 @@ pub async fn start(app: &AppHandle, payload: LivePayload) -> Result<(), String> 
         .skip_taskbar(true)
         .shadow(false)
         .visible(false)
+        .focused(false)
         .background_throttling(BackgroundThrottlingPolicy::Disabled)
         .inner_size(size.width as f64 / scale, size.height as f64 / scale);
     #[cfg(windows)]
