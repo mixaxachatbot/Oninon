@@ -19,7 +19,8 @@ import {
   storeScene,
   storeSettings,
 } from '../lib/db';
-import { fileToAsset } from '../lib/files';
+import { fileToAsset, importImageFromUrl } from '../lib/files';
+import { resolveWallpaperEngineLink } from '../lib/wallpaperEngine';
 import { cloneScene, sanitizeSceneList } from '../lib/scene';
 import { MUSIC_TRACKS } from '../lib/music';
 import { DEFAULT_THEME, normalizeTheme } from '../lib/theme';
@@ -32,6 +33,8 @@ export interface LibraryValue {
   settings: Settings;
   assetUrls: Record<string, string>;
   addFiles: (files: File[]) => Promise<{ assets: Asset[]; errors: string[] }>;
+  addAssetFromUrl: (url: string, options?: { name?: string }) => Promise<Asset>;
+  importFromWallpaperEngine: (url: string) => Promise<Asset>;
   deleteAsset: (id: string) => Promise<void>;
   saveScene: (scene: Scene) => Promise<Scene>;
   deleteScene: (id: string) => Promise<void>;
@@ -144,6 +147,36 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
     return { assets: added, errors };
   }, []);
 
+  const storeImportedAsset = useCallback(async (asset: Asset) => {
+    try {
+      await storeAsset(asset);
+    } catch (error) {
+      throw new Error(describeStorageError(error));
+    }
+    setAssets((current) => [asset, ...current].sort((a, b) => b.createdAt - a.createdAt));
+    return asset;
+  }, []);
+
+  const addAssetFromUrl = useCallback(
+    async (url: string, options?: { name?: string }) => {
+      const asset = await importImageFromUrl(url, { name: options?.name });
+      return storeImportedAsset(asset);
+    },
+    [storeImportedAsset],
+  );
+
+  const importFromWallpaperEngine = useCallback(
+    async (url: string) => {
+      const link = await resolveWallpaperEngineLink(url);
+      const asset = await importImageFromUrl(link.imageUrl, {
+        name: link.title,
+        source: 'wallpaper-engine',
+      });
+      return storeImportedAsset(asset);
+    },
+    [storeImportedAsset],
+  );
+
   const deleteAsset = useCallback(async (id: string) => {
     await removeAsset(id);
     setAssets((current) => current.filter((asset) => asset.id !== id));
@@ -187,6 +220,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       settings,
       assetUrls,
       addFiles,
+      addAssetFromUrl,
+      importFromWallpaperEngine,
       deleteAsset,
       saveScene,
       deleteScene,
@@ -199,6 +234,8 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
       settings,
       assetUrls,
       addFiles,
+      addAssetFromUrl,
+      importFromWallpaperEngine,
       deleteAsset,
       saveScene,
       deleteScene,

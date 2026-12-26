@@ -1,5 +1,6 @@
 import type { Asset } from '../types';
 import { createId } from './scene';
+import { apiOrigin } from './api';
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
@@ -49,7 +50,7 @@ export function validateUpload(input: UploadCandidate): UploadValidation {
   return { ok: true, mime };
 }
 
-function readAsDataUrl(file: File): Promise<string> {
+function readAsDataUrl(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () =>
@@ -74,20 +75,98 @@ function measureImage(src: string): Promise<{ width: number; height: number }> {
 }
 
 export async function fileToAsset(file: File): Promise<Asset> {
-  const validation = validateUpload({ name: file.name, type: file.type, size: file.size });
+  return blobToAsset(file, file.name, file.size);
+}
+
+const EXTENSION_BY_MIME: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/avif': 'avif',
+  'image/bmp': 'bmp',
+  'image/gif': 'gif',
+};
+
+export async function blobToAsset(
+  blob: Blob,
+  name: string,
+  size: number,
+  source?: Asset['source'],
+): Promise<Asset> {
+  const mime = blob.type.toLowerCase().split(';')[0].trim();
+  let fileName = name.trim().slice(0, 120) || 'image';
+  if (!/\.[a-z0-9]{1,8}$/i.test(fileName)) {
+    const extension = EXTENSION_BY_MIME[mime];
+    if (extension) fileName = `${fileName}.${extension}`;
+  }
+  const validation = validateUpload({ name: fileName, type: mime, size });
   if (!validation.ok) throw new Error(validation.error);
-  const dataUrl = await readAsDataUrl(file);
+  const dataUrl = await readAsDataUrl(blob);
   const dimensions = await measureImage(dataUrl);
-  return {
+  const asset: Asset = {
     id: createId('asset'),
-    name: file.name.trim().slice(0, 120) || 'image',
+    name: fileName,
     mime: validation.mime,
-    size: file.size,
+    size,
     width: dimensions.width,
     height: dimensions.height,
     createdAt: Date.now(),
     dataUrl,
   };
+  if (source) asset.source = source;
+  return asset;
+}
+
+/**
+ * Import a picture from a public link. The hosted worker fetches the file so links that
+ * block cross-origin reads still work in the browser and the desktop app.
+ */
+export async function importImageFromUrl(
+  rawUrl: string,
+  options?: { name?: string; source?: Asset['source'] },
+): Promise<Asset> {
+  const value = String(rawUrl || '').trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error('Enter a link that starts with http:// or https://.');
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Enter a link that starts with http:// or https://.');
+  }
+  let response: Response;
+  try {
+    response = await fetch(`${apiOrigin}/api/import-image?url=${encodeURIComponent(parsed.toString())}`);
+  } catch {
+    throw new Error('Could not reach the importer. Check your internet connection, then try again.');
+  }
+  if (!response.ok) {
+    let message = `The importer answered ${response.status}.`;
+    try {
+      const data = (await response.json()) as { error?: unknown };
+      if (data && typeof data.error === 'string' && data.error.trim()) message = data.error;
+    } catch {
+      // Not JSON.
+    }
+    throw new Error(message);
+  }
+  const blob = await response.blob();
+  let headerName = '';
+  try {
+    headerName = decodeURIComponent(response.headers.get('x-image-name') || '');
+  } catch {
+    headerName = '';
+  }
+  const fromUrl = parsed.pathname.split('/').filter(Boolean).pop() || '';
+  let urlName = fromUrl;
+  try {
+    urlName = decodeURIComponent(fromUrl);
+  } catch {
+    // Keep the raw name.
+  }
+  const name = options?.name?.trim() || headerName || urlName || 'Imported picture';
+  return blobToAsset(blob, name, blob.size, options?.source);
 }
 
 export function formatBytes(bytes: number): string {

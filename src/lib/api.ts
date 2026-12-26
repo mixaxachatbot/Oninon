@@ -1,14 +1,53 @@
 import type { CommunityItem, Scene } from '../types';
 import { sanitizeScene } from './scene';
 
-const PROD_ORIGIN = 'https://backround-maker-u9pzqx.freebuff.site';
-const HOSTED_ORIGINS = new Set([PROD_ORIGIN, 'https://backround-maker-u9pzqx-preview.freebuff.site']);
+const PROD_ORIGIN = 'https://oninon.freebuff.site';
+const HOSTED_ORIGINS = new Set([
+  PROD_ORIGIN,
+  'https://backround-maker-u9pzqx.freebuff.site',
+  'https://backround-maker-u9pzqx-preview.freebuff.site',
+]);
+
+/** Public Oninon pages shown on the sign-in page and in Settings → Help & about. */
+export const GITHUB_URL = 'https://github.com/mixaxachatbot/backround-maker';
+export const TIKTOK_URL = 'https://www.tiktok.com/@oninon_app';
+
+/** Signed-in accounts that can post wallpapers to the main page. */
+export const ADMIN_EMAILS = ['miguelbazarny@gmail.com'];
+
+export function isAdmin(user: SessionUser | null | undefined): boolean {
+  const email = user?.email?.trim().toLowerCase();
+  return Boolean(email && ADMIN_EMAILS.includes(email));
+}
 
 export interface SessionUser {
   sub: string;
   email?: string;
   name?: string;
   picture?: string;
+}
+
+export interface AdminAccount {
+  sub: string;
+  name: string;
+  email: string;
+  picture: string | null;
+  firstSeen: number;
+  lastSeen: number;
+  signIns: number;
+  country: string;
+  city: string;
+  region: string;
+  timezone: string;
+  ip: string;
+  browser: string;
+  os: string;
+  device: string;
+  userAgent: string;
+  banned: boolean;
+  bannedAt: number | null;
+  bannedBy: string | null;
+  admin: boolean;
 }
 
 export interface ErrorReportPayload {
@@ -107,12 +146,23 @@ interface RawCommunityItem {
   author?: unknown;
   authorPicture?: unknown;
   likes?: unknown;
+  featured?: unknown;
   createdAt?: unknown;
   scene?: unknown;
 }
 
 export async function fetchCommunity(signal?: AbortSignal): Promise<CommunityItem[]> {
   const response = await fetch(`${apiOrigin}/api/community`, { signal, cache: 'no-store' });
+  return parseCommunity(response);
+}
+
+/** Wallpapers that an admin posted to the main page. */
+export async function fetchFeaturedCommunity(signal?: AbortSignal): Promise<CommunityItem[]> {
+  const response = await fetch(`${apiOrigin}/api/community?featured=1`, { signal, cache: 'no-store' });
+  return parseCommunity(response);
+}
+
+async function parseCommunity(response: Response): Promise<CommunityItem[]> {
   const data = await readJson<{ items?: RawCommunityItem[] }>(response);
   const items: CommunityItem[] = [];
   for (const raw of Array.isArray(data.items) ? data.items : []) {
@@ -131,6 +181,7 @@ export async function fetchCommunity(signal?: AbortSignal): Promise<CommunityIte
       author: typeof raw.author === 'string' && raw.author.trim() ? raw.author : 'Oninon user',
       authorPicture: picture,
       likes: typeof raw.likes === 'number' && Number.isFinite(raw.likes) ? raw.likes : 0,
+      featured: raw.featured === true,
       createdAt: typeof raw.createdAt === 'number' && Number.isFinite(raw.createdAt) ? raw.createdAt : 0,
       scene,
     });
@@ -141,6 +192,7 @@ export async function fetchCommunity(signal?: AbortSignal): Promise<CommunityIte
 export async function shareCommunityScene(
   scene: Scene,
   user: SessionUser,
+  options?: { featured?: boolean },
 ): Promise<CommunityItem> {
   const body = {
     name: scene.name.trim() || 'Untitled scene',
@@ -148,6 +200,7 @@ export async function shareCommunityScene(
     category: scene.category,
     scene: { ...scene, image: null },
     author: user.name ?? '',
+    featured: options?.featured === true,
   };
   const response = await fetch(`${apiOrigin}/api/community`, {
     method: 'POST',
@@ -169,6 +222,7 @@ export async function shareCommunityScene(
     author: typeof raw.author === 'string' ? raw.author : 'Oninon user',
     authorPicture: typeof raw.authorPicture === 'string' ? raw.authorPicture : null,
     likes: 0,
+    featured: raw.featured === true,
     createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : Date.now(),
     scene: clean,
   };
@@ -179,6 +233,31 @@ export async function likeCommunityScene(id: string): Promise<void> {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ id }),
+  });
+  await readJson<{ ok?: boolean }>(response);
+}
+
+/** Admin only: every account that signed in, with its last place and device. */
+export async function fetchAdminAccounts(): Promise<AdminAccount[]> {
+  const response = await fetch(`${apiOrigin}/api/admin/accounts`, {
+    credentials: desktopClient() ? 'omit' : 'include',
+    headers: await authHeaders(),
+    cache: 'no-store',
+  });
+  const data = await readJson<{ accounts?: unknown }>(response);
+  if (!Array.isArray(data.accounts)) return [];
+  return (data.accounts as AdminAccount[]).filter(
+    (account) => Boolean(account) && typeof account.sub === 'string',
+  );
+}
+
+/** Admin only: ban or unban an account. */
+export async function setAccountBanned(sub: string, banned: boolean): Promise<void> {
+  const response = await fetch(`${apiOrigin}/api/admin/accounts/ban`, {
+    method: 'POST',
+    credentials: desktopClient() ? 'omit' : 'include',
+    headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+    body: JSON.stringify({ sub, banned }),
   });
   await readJson<{ ok?: boolean }>(response);
 }

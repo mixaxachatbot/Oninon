@@ -186,7 +186,8 @@ export function CommunityPage({
       <div className="community-hint">
         <strong>How sharing works:</strong> open a scene in the Studio and press Share. You need an
         Oninon account (sign in with Google, GitHub or Apple). Uploaded pictures are never shared;
-        only the colours, style, effects and name.
+        only the colours, style, effects and name. Oninon admins can also post a scene to the main
+        page.
       </div>
 
       <div className="section-heading community-toolbar">
@@ -277,7 +278,7 @@ export function CommunityPage({
                   <div className="community-body">
                     <div className="community-meta">
                       <span>{SCENE_STYLE_LABELS[item.scene.style] ?? 'Gradient'}</span>
-                      <span>{item.category}</span>
+                      <span>{item.featured ? 'Main page' : item.category}</span>
                     </div>
                     <h3>{item.name}</h3>
                     <p className="community-tagline">{item.tagline || 'Shared by an Oninon user.'}</p>

@@ -6,7 +6,7 @@ const PRODUCTION_CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  "connect-src 'self' ipc: http://ipc.localhost https://backround-maker-u9pzqx.freebuff.site https://backround-maker-u9pzqx-preview.freebuff.site",
+  "connect-src 'self' ipc: http://ipc.localhost https://oninon.freebuff.site https://backround-maker-u9pzqx.freebuff.site https://backround-maker-u9pzqx-preview.freebuff.site",
   "media-src 'self' data: blob:",
   "object-src 'none'",
   "base-uri 'none'",

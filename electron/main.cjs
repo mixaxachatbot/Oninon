@@ -57,7 +57,7 @@ function bootstrap() {
   let oledWindows = [];
 
   // The hosted Oninon worker handles sign-in (Sign in with Freebuff) and the community API.
-  const AUTH_ORIGIN = 'https://backround-maker-u9pzqx.freebuff.site';
+  const AUTH_ORIGIN = 'https://oninon.freebuff.site';
 
   function originalWallpaperFile() {
     return path.join(app.getPath('userData'), 'original-wallpaper.json');

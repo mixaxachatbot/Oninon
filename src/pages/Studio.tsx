@@ -38,7 +38,7 @@ import {
 import { PALETTES } from '../data/palettes';
 import { effectCount, QUALITY_LABELS, startTimeForScene } from '../lib/scene';
 import { isDesktopApp } from '../lib/bridge';
-import { shareCommunityScene } from '../lib/api';
+import { isAdmin, shareCommunityScene } from '../lib/api';
 import { useAccount } from '../state/AccountContext';
 import { useLibrary } from '../state/LibraryContext';
 import { useToast } from '../state/ToastContext';
@@ -114,6 +114,8 @@ export function StudioPage({
   const [playing, setPlaying] = useState(draft.animated !== false);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [featureOnMain, setFeatureOnMain] = useState(true);
+  const canFeature = isAdmin(user);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportFormat, setExportFormat] = useState<ExportFormat>('png');
   const [exportSize, setExportSize] = useState<Quality>(settings.quality);
@@ -135,11 +137,15 @@ export function StudioPage({
     setSharing(true);
     try {
       const scene = { ...draft, name: draft.name.trim() || 'Untitled scene' };
-      await shareCommunityScene(scene, user);
+      const shared = await shareCommunityScene(scene, user, {
+        featured: canFeature && featureOnMain,
+      });
       pushToast({
         kind: 'success',
-        title: 'Shared to Community',
-        detail: `"${scene.name}" is now in the Community tab for everyone.`,
+        title: shared.featured ? 'Posted to the main page' : 'Shared to Community',
+        detail: shared.featured
+          ? `"${scene.name}" is now on the main page and in the Community tab.`
+          : `"${scene.name}" is now in the Community tab for everyone.`,
       });
     } catch (error) {
       pushToast({
@@ -329,6 +335,19 @@ export function StudioPage({
               <RotateCcw size={15} aria-hidden="true" />
               Reset
             </button>
+          ) : null}
+          {canFeature ? (
+            <label
+              className="share-feature"
+              title="Show this wallpaper on the main page for everyone"
+            >
+              <input
+                type="checkbox"
+                checked={featureOnMain}
+                onChange={(event) => setFeatureOnMain(event.target.checked)}
+              />
+              Main page
+            </label>
           ) : null}
           <button
             type="button"

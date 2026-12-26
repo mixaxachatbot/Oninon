@@ -741,6 +741,7 @@ export function App() {
                     onApplyPreset={handleApplyPreset}
                     onDownloadPreset={handleDownloadPreset}
                     onOpenLibrary={() => setPage('library')}
+                    onOpenCommunityScene={openCommunityScene}
                   />
                 ) : null}
                 {page === 'studio' && draft ? (

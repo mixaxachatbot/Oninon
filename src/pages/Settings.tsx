@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  Ban,
   Bug,
   ExternalLink,
   Gauge,
@@ -11,16 +12,29 @@ import {
   Moon,
   Music2,
   Palette,
+  RefreshCw,
   Settings as SettingsIcon,
   ShieldCheck,
   Sparkles,
   Sun,
   UserRound,
+  Users,
   Volume2,
 } from 'lucide-react';
 import type { AccentId, AppInfo, Quality, Settings, ThemeMode, ThemeTint } from '../types';
 import { QUALITY_LABELS } from '../lib/scene';
-import { apiOrigin, authAvailable, signInUrl, signOutUrl } from '../lib/api';
+import {
+  apiOrigin,
+  authAvailable,
+  fetchAdminAccounts,
+  GITHUB_URL,
+  isAdmin,
+  setAccountBanned,
+  signInUrl,
+  signOutUrl,
+  TIKTOK_URL,
+  type AdminAccount,
+} from '../lib/api';
 import { isDesktopApp, platformLabel } from '../lib/bridge';
 import { MUSIC_TRACKS, isMusicSupported, unlockMusic } from '../lib/music';
 import { useAccount } from '../state/AccountContext';
@@ -54,9 +68,180 @@ const TINT_OPTIONS: { id: ThemeTint; label: string }[] = [
   { id: 'cool', label: 'Cool' },
 ];
 
+function formatWhen(time: number): string {
+  if (!time) return 'Unknown';
+  try {
+    return new Date(time).toLocaleString();
+  } catch {
+    return 'Unknown';
+  }
+}
+
+function placeText(account: AdminAccount): string {
+  const parts = [account.city, account.region, account.country].filter(Boolean);
+  return parts.length ? parts.join(', ') : 'Unknown place';
+}
+
+/** Admin only: every signed-in account, its last place, device and software, and a ban button. */
+function AdminAccountsPanel({ ownSub }: { ownSub: string }) {
+  const [accounts, setAccounts] = useState<AdminAccount[] | null>(null);
+  const [error, setError] = useState('');
+  const [busySub, setBusySub] = useState('');
+  const [openSub, setOpenSub] = useState('');
+
+  const load = async () => {
+    setError('');
+    try {
+      setAccounts(await fetchAdminAccounts());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The accounts could not be loaded.');
+    }
+  };
+
+  useEffect(() => {
+    void load();
+  }, []);
+
+  const toggleBan = async (account: AdminAccount) => {
+    const label = account.email || account.name || account.sub;
+    const next = !account.banned;
+    const question = next
+      ? `Ban ${label}? This account can no longer sign in or share wallpapers.`
+      : `Unban ${label}?`;
+    if (!window.confirm(question)) return;
+    setBusySub(account.sub);
+    setError('');
+    try {
+      await setAccountBanned(account.sub, next);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The change did not finish.');
+    } finally {
+      setBusySub('');
+    }
+  };
+
+  return (
+    <section className="settings-card admin-card" aria-labelledby="admin-heading">
+      <div className="settings-card-head">
+        <span className="settings-icon" aria-hidden="true">
+          <Users size={18} />
+        </span>
+        <div>
+          <h2 id="admin-heading">Admin · Accounts</h2>
+          <p>
+            Every account that signed in, with its last place, device and software. Ban an account
+            to block sign-in and sharing.
+          </p>
+        </div>
+      </div>
+
+      <div className="admin-accounts-head">
+        <span>
+          {accounts
+            ? `${accounts.length} ${accounts.length === 1 ? 'account' : 'accounts'}`
+            : 'Loading accounts…'}
+        </span>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => void load()}>
+          <RefreshCw size={13} aria-hidden="true" />
+          Refresh
+        </button>
+      </div>
+
+      {error ? (
+        <p className="settings-note admin-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+
+      {accounts && accounts.length === 0 ? (
+        <p className="settings-note">No accounts yet. People show here after they sign in.</p>
+      ) : null}
+
+      <div className="admin-accounts">
+        {accounts?.map((account) => (
+          <article
+            key={account.sub}
+            className={`admin-account${account.banned ? ' is-banned' : ''}`}
+          >
+            <div className="admin-account-main">
+              {account.picture ? (
+                <img
+                  className="account-avatar"
+                  src={account.picture}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <span className="account-avatar account-avatar-fallback" aria-hidden="true">
+                  {(account.name || account.email || '?').slice(0, 1).toUpperCase()}
+                </span>
+              )}
+              <div className="admin-account-copy">
+                <strong>
+                  {account.name || 'Oninon user'}
+                  {account.admin ? <span className="admin-badge">Admin</span> : null}
+                  {account.banned ? <span className="admin-badge is-banned">Banned</span> : null}
+                </strong>
+                <span>{account.email || 'No email'}</span>
+                <span className="admin-meta-line">
+                  {placeText(account)} · IP {account.ip || 'unknown'}
+                </span>
+                <span className="admin-meta-line">
+                  {account.device} · {account.os} · {account.browser}
+                </span>
+                <span className="admin-meta-line">
+                  Last seen {formatWhen(account.lastSeen)} · First seen{' '}
+                  {formatWhen(account.firstSeen)} · {account.signIns}{' '}
+                  {account.signIns === 1 ? 'sign-in' : 'sign-ins'}
+                </span>
+              </div>
+            </div>
+            <div className="admin-account-actions">
+              {account.userAgent ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setOpenSub(openSub === account.sub ? '' : account.sub)}
+                >
+                  {openSub === account.sub ? 'Hide details' : 'Device details'}
+                </button>
+              ) : null}
+              {!account.admin && ownSub !== account.sub ? (
+                <button
+                  type="button"
+                  className={`btn btn-sm ${account.banned ? 'btn-secondary' : 'btn-danger'}`}
+                  onClick={() => void toggleBan(account)}
+                  disabled={busySub === account.sub}
+                >
+                  <Ban size={13} aria-hidden="true" />
+                  {busySub === account.sub ? 'Saving…' : account.banned ? 'Unban' : 'Ban'}
+                </button>
+              ) : null}
+            </div>
+            {openSub === account.sub ? (
+              <div className="admin-account-details">
+                <span>Account id: {account.sub}</span>
+                <span>Time zone: {account.timezone || 'Unknown'}</span>
+                {account.banned && account.bannedAt ? (
+                  <span>
+                    Banned {formatWhen(account.bannedAt)} by {account.bannedBy || 'an admin'}
+                  </span>
+                ) : null}
+                <span>User agent: {account.userAgent || 'Unknown'}</span>
+              </div>
+            ) : null}
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function SettingsPage({ info, onShowIntro, onOpenErrors }: SettingsPageProps) {
   const { settings, updateSettings } = useLibrary();
   const { user, loading, available, displayName, signIn, signOut } = useAccount();
+  const canAdmin = isAdmin(user);
   const musicSupported = isMusicSupported();
   const hostedUrl = `${apiOrigin}/#settings`;
   const [authBusy, setAuthBusy] = useState(false);
@@ -106,6 +291,8 @@ export function SettingsPage({ info, onShowIntro, onOpenErrors }: SettingsPagePr
       </header>
 
       <div className="settings-grid">
+        {canAdmin ? <AdminAccountsPanel ownSub={user?.sub || ''} /> : null}
+
         <section className="settings-card settings-appearance" aria-labelledby="appearance-heading">
           <div className="settings-card-head">
             <span className="settings-icon" aria-hidden="true">
@@ -207,7 +394,7 @@ export function SettingsPage({ info, onShowIntro, onOpenErrors }: SettingsPagePr
             </span>
             <div>
               <h2 id="account-heading">Account</h2>
-              <p>Sign in with Google, GitHub, Apple or Freebuff to share scenes and download scenes in the Community.</p>
+              <p>Sign in with GitHub, Google, Apple or Freebuff to share scenes and download scenes in the Community.</p>
             </div>
           </div>
 
@@ -277,8 +464,8 @@ export function SettingsPage({ info, onShowIntro, onOpenErrors }: SettingsPagePr
               ) : null}
               <p className="settings-note">
                 {isDesktopApp
-                  ? 'Oninon opens the sign-in page in your browser. Choose Google, GitHub or Freebuff there, then go back to Oninon.'
-                  : 'On the next screen, choose Google, GitHub or Freebuff. The sign-in page keeps your password private; Oninon only sees your name, email and picture.'}
+                  ? 'Oninon opens the sign-in page in your browser. Choose GitHub, Google or Freebuff there, then go back to Oninon.'
+                  : 'On the next screen, choose GitHub, Google or Freebuff. The sign-in page keeps your password private; Oninon only sees your name, email and picture.'}
               </p>
             </div>
           ) : (
@@ -476,6 +663,17 @@ export function SettingsPage({ info, onShowIntro, onOpenErrors }: SettingsPagePr
               <Bug size={15} aria-hidden="true" />
               Open Errors &amp; Helper
             </button>
+          </div>
+
+          <div className="settings-links">
+            <a className="settings-link" href={GITHUB_URL} target="_blank" rel="noreferrer">
+              GitHub page
+              <ExternalLink size={13} aria-hidden="true" />
+            </a>
+            <a className="settings-link" href={TIKTOK_URL} target="_blank" rel="noreferrer">
+              TikTok page
+              <ExternalLink size={13} aria-hidden="true" />
+            </a>
           </div>
 
           <div className="settings-about">

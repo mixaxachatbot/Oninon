@@ -7,7 +7,11 @@
  *   /auth/desktop/*      Browser sign-in handoff for the desktop app (loopback callback)
  *   /api/community       Shared community wallpapers (D1)
  *   /api/community/like  Like a shared wallpaper
+ *   /api/import-image    Fetch a picture from a URL for the wallpaper importer
+ *   /api/wallpaper-engine Find the title and preview picture of a Wallpaper Engine item
  *   /api/errors          Error reports from the app (D1)
+ *   /api/admin/accounts  Admin only: accounts, last place, device and software (D1)
+ *   /api/admin/accounts/ban  Admin only: ban or unban an account (D1)
  *
  * The desktop app and other static hosts call these API routes cross-origin. Reads and
  * error reports are open; sharing a scene requires a signed-in Freebuff account.
@@ -36,7 +40,395 @@ const CORS_HEADERS = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': 'content-type, authorization',
   'access-control-allow-methods': 'GET,POST,OPTIONS',
+  'access-control-expose-headers': 'x-image-name',
 };
+
+/** Signed-in accounts that can post wallpapers to the main page. */
+const ADMIN_EMAILS = new Set(['miguelbazarny@gmail.com']);
+
+/** Public Oninon pages shown on the sign-in page. */
+const GITHUB_URL = 'https://github.com/mixaxachatbot/backround-maker';
+const TIKTOK_URL = 'https://www.tiktok.com/@oninon_app';
+
+function isAdmin(user) {
+  return Boolean(
+    user && typeof user.email === 'string' && ADMIN_EMAILS.has(user.email.trim().toLowerCase()),
+  );
+}
+
+/** Decode a percent-encoded header value. Cloudflare encodes city and region headers. */
+function safeDecode(value) {
+  if (!value) return '';
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/** Read the browser, system and device type from the User-Agent header. */
+function describeClient(request) {
+  const ua = cleanText(request.headers.get('user-agent') || '', 400);
+  let browser = 'Unknown browser';
+  if (/Oninon|Tauri/i.test(ua)) {
+    browser = 'Oninon desktop app';
+  } else {
+    const browsers = [
+      [/Edg(?:A|iOS)?\/([\d.]+)/, 'Microsoft Edge'],
+      [/OPR\/([\d.]+)/, 'Opera'],
+      [/SamsungBrowser\/([\d.]+)/, 'Samsung Internet'],
+      [/Firefox\/([\d.]+)/, 'Firefox'],
+      [/FxiOS\/([\d.]+)/, 'Firefox'],
+      [/CriOS\/([\d.]+)/, 'Chrome'],
+      [/Chrome\/([\d.]+)/, 'Chrome'],
+      [/Version\/([\d.]+).*Safari/, 'Safari'],
+    ];
+    for (const [pattern, name] of browsers) {
+      const match = ua.match(pattern);
+      if (match) {
+        browser = `${name} ${match[1].split('.')[0]}`;
+        break;
+      }
+    }
+  }
+  let os = 'Unknown system';
+  let match;
+  if ((match = ua.match(/Windows NT ([\d.]+)/))) {
+    const versions = {
+      '10.0': 'Windows 10 or 11',
+      '6.3': 'Windows 8.1',
+      '6.2': 'Windows 8',
+      '6.1': 'Windows 7',
+    };
+    os = versions[match[1]] || `Windows NT ${match[1]}`;
+  } else if ((match = ua.match(/Android ([\d.]+)/))) {
+    os = `Android ${match[1].split('.')[0]}`;
+  } else if ((match = ua.match(/(?:iPhone OS|CPU OS) ([\d_]+)/))) {
+    os = `iOS ${match[1].replace(/_/g, '.').split('.').slice(0, 2).join('.')}`;
+  } else if ((match = ua.match(/Mac OS X ([\d_.]+)/))) {
+    const version = match[1].replace(/_/g, '.');
+    os = version.startsWith('10.15') ? 'macOS 10.15' : `macOS ${version.split('.').slice(0, 2).join('.')}`;
+  } else if (/CrOS/.test(ua)) {
+    os = 'ChromeOS';
+  } else if (/Linux/.test(ua)) {
+    os = 'Linux';
+  }
+  let device = 'Computer';
+  if (/iPad|Tablet|PlayBook|Silk|Android(?!.*Mobile)/i.test(ua)) device = 'Tablet';
+  else if (/Mobi|iPhone|iPod|Android/i.test(ua)) device = 'Phone';
+  return { browser: cleanText(browser, 60), os: cleanText(os, 60), device, userAgent: ua };
+}
+
+/** Read the country, city, time zone and IP from the Cloudflare request data. */
+function describePlace(request) {
+  const cf = request.cf && typeof request.cf === 'object' ? request.cf : {};
+  const header = (name) => request.headers.get(name) || '';
+  const pick = (...values) => {
+    for (const value of values) {
+      const text = safeDecode(cleanText(typeof value === 'string' ? value : '', 120)).trim();
+      if (text) return text;
+    }
+    return '';
+  };
+  const ip =
+    cleanText(header('cf-connecting-ip'), 60) ||
+    cleanText(header('x-forwarded-for').split(',')[0], 60) ||
+    cleanText(header('x-real-ip'), 60);
+  return {
+    country: pick(cf.country, header('cf-ipcountry')).toUpperCase().slice(0, 4),
+    city: pick(cf.city, header('cf-ipcity')).slice(0, 80),
+    region: pick(cf.region, header('cf-region')).slice(0, 80),
+    timezone: pick(cf.timezone, header('cf-timezone')).slice(0, 60),
+    ip,
+  };
+}
+
+/** Save or update an account with its last place and device. Never fails the request. */
+async function touchAccount(env, user, request, signIn) {
+  if (!env.DB || !user || !user.sub || typeof user.sub !== 'string') return;
+  try {
+    await ensureSchema(env);
+    const client = describeClient(request);
+    const place = describePlace(request);
+    const now = Date.now();
+    await env.DB.prepare(
+      `INSERT INTO accounts
+       (sub, name, email, picture, first_seen, last_seen, sign_ins, country, city, region, timezone, ip, browser, os, device, user_agent)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(sub) DO UPDATE SET
+         name = excluded.name,
+         email = excluded.email,
+         picture = excluded.picture,
+         last_seen = excluded.last_seen,
+         sign_ins = accounts.sign_ins + excluded.sign_ins,
+         country = CASE WHEN excluded.country != '' THEN excluded.country ELSE accounts.country END,
+         city = CASE WHEN excluded.city != '' THEN excluded.city ELSE accounts.city END,
+         region = CASE WHEN excluded.region != '' THEN excluded.region ELSE accounts.region END,
+         timezone = CASE WHEN excluded.timezone != '' THEN excluded.timezone ELSE accounts.timezone END,
+         ip = CASE WHEN excluded.ip != '' THEN excluded.ip ELSE accounts.ip END,
+         browser = CASE WHEN excluded.browser != '' THEN excluded.browser ELSE accounts.browser END,
+         os = CASE WHEN excluded.os != '' THEN excluded.os ELSE accounts.os END,
+         device = excluded.device,
+         user_agent = CASE WHEN excluded.user_agent != '' THEN excluded.user_agent ELSE accounts.user_agent END`,
+    )
+      .bind(
+        user.sub,
+        cleanText(user.name, 60),
+        cleanText(user.email, 120),
+        user.picture || null,
+        now,
+        now,
+        signIn ? 1 : 0,
+        place.country,
+        place.city,
+        place.region,
+        place.timezone,
+        place.ip,
+        client.browser,
+        client.os,
+        client.device,
+        client.userAgent,
+      )
+      .run();
+  } catch {
+    // Account tracking must never break sign-in or the app.
+  }
+}
+
+async function isAccountBanned(env, sub) {
+  if (!env.DB || !sub) return false;
+  try {
+    await ensureSchema(env);
+    const row = await env.DB.prepare('SELECT banned FROM accounts WHERE sub = ?').bind(sub).first();
+    return Boolean(row && Number(row.banned) === 1);
+  } catch {
+    return false;
+  }
+}
+
+function rowToAccount(row) {
+  return {
+    sub: row.sub,
+    name: row.name || '',
+    email: row.email || '',
+    picture: row.picture || null,
+    firstSeen: Number(row.first_seen) || 0,
+    lastSeen: Number(row.last_seen) || 0,
+    signIns: Number(row.sign_ins) || 0,
+    country: row.country || '',
+    city: row.city || '',
+    region: row.region || '',
+    timezone: row.timezone || '',
+    ip: row.ip || '',
+    browser: row.browser || '',
+    os: row.os || '',
+    device: row.device || '',
+    userAgent: row.user_agent || '',
+    banned: Number(row.banned) === 1,
+    bannedAt: row.banned_at ? Number(row.banned_at) : null,
+    bannedBy: row.banned_by || null,
+    admin: isAdmin({ sub: row.sub, email: row.email }),
+  };
+}
+
+/** Only signed-in admins pass this gate. */
+async function requireAdmin(request, env, auth) {
+  const user = await getAnyUser(request, env, auth);
+  if (!user) return { user: null, response: json({ error: 'Sign in to use the admin tools.' }, 401) };
+  if (!isAdmin(user)) return { user: null, response: json({ error: 'Only an admin can use this.' }, 403) };
+  return { user, response: null };
+}
+
+const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
+const IMPORT_IMAGE_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/avif',
+  'image/bmp',
+  'image/gif',
+]);
+
+/** Only public http(s) links. Local and private network hosts are refused. */
+function parseImportUrl(value) {
+  let parsed;
+  try {
+    parsed = new URL(String(value || '').trim());
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+  if (parsed.username || parsed.password) return null;
+  const host = parsed.hostname.toLowerCase();
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return null;
+  if (host.startsWith('[') || host.includes(':')) return null;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
+    const parts = host.split('.').map(Number);
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127 || a >= 224) return null;
+    if (a === 169 && b === 254) return null;
+    if (a === 192 && b === 168) return null;
+    if (a === 172 && b >= 16 && b <= 31) return null;
+  }
+  return parsed;
+}
+
+function nameFromUrl(parsed) {
+  const last = parsed.pathname.split('/').filter(Boolean).pop() || 'wallpaper';
+  try {
+    return decodeURIComponent(last).slice(0, 120);
+  } catch {
+    return last.slice(0, 120);
+  }
+}
+
+function decodeEntities(text) {
+  return String(text || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#0*39;|&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>');
+}
+
+/** Proxy a public image so the app can import it even when the host blocks cross-origin reads. */
+async function importImage(rawUrl) {
+  const parsed = parseImportUrl(rawUrl);
+  if (!parsed) {
+    return json({ error: 'Enter a link that starts with http:// or https://.' }, 400);
+  }
+  let response;
+  try {
+    response = await fetch(parsed.toString(), {
+      redirect: 'follow',
+      headers: { accept: 'image/*,*/*;q=0.5', 'user-agent': 'Oninon' },
+    });
+  } catch {
+    return json({ error: 'That link could not be reached. Check the link and try again.' }, 502);
+  }
+  if (!response.ok) {
+    return json({ error: `The site answered ${response.status}. Check the link and try again.` }, 502);
+  }
+  const type = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (!IMPORT_IMAGE_TYPES.has(type)) {
+    return json(
+      { error: 'That link is not a supported image. Use a direct link to a PNG, JPG, WebP, AVIF, BMP or GIF file.' },
+      415,
+    );
+  }
+  const declared = Number(response.headers.get('content-length') || 0);
+  if (declared > MAX_IMPORT_BYTES) return json({ error: 'That image is larger than 25 MB.' }, 413);
+  let buffer;
+  try {
+    buffer = await response.arrayBuffer();
+  } catch {
+    return json({ error: 'The image could not be read from that link.' }, 502);
+  }
+  if (buffer.byteLength === 0) return json({ error: 'That link returned an empty file.' }, 400);
+  if (buffer.byteLength > MAX_IMPORT_BYTES) return json({ error: 'That image is larger than 25 MB.' }, 413);
+  return new Response(buffer, {
+    headers: {
+      'content-type': type,
+      'cache-control': 'no-store',
+      'x-image-name': encodeURIComponent(nameFromUrl(parsed)),
+      ...CORS_HEADERS,
+    },
+  });
+}
+
+function workshopId(value) {
+  const text = String(value || '');
+  const match = text.match(/[?&]id=(\d{4,20})/) || text.trim().match(/^(\d{6,20})$/);
+  return match ? match[1] : null;
+}
+
+/** Find the title and preview picture of a Wallpaper Engine item (Steam Workshop) or a picture link. */
+async function resolveWallpaperEngine(rawUrl) {
+  const parsed = parseImportUrl(rawUrl);
+  if (!parsed) {
+    return json(
+      { error: 'Enter a Wallpaper Engine Workshop link, or a direct link to the wallpaper picture.' },
+      400,
+    );
+  }
+  const id = workshopId(rawUrl);
+  if (id && /(^|\.)steamcommunity\.com$/i.test(parsed.hostname)) {
+    try {
+      const response = await fetch(
+        'https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({ itemcount: '1', 'publishedfileids[0]': id }).toString(),
+        },
+      );
+      if (response.ok) {
+        const data = await response.json();
+        const list = data && data.response && data.response.publishedfiledetails;
+        const detail = Array.isArray(list) ? list[0] : null;
+        if (
+          detail &&
+          Number(detail.result) === 1 &&
+          typeof detail.preview_url === 'string' &&
+          /^https:\/\//.test(detail.preview_url)
+        ) {
+          return json({
+            ok: true,
+            title: cleanText(detail.title, 80) || `Workshop item ${id}`,
+            imageUrl: detail.preview_url,
+            workshopId: id,
+          });
+        }
+      }
+    } catch {
+      // Fall back to reading the page below.
+    }
+  }
+  let response;
+  try {
+    response = await fetch(parsed.toString(), {
+      redirect: 'follow',
+      headers: { accept: 'text/html,image/*;q=0.9', 'user-agent': 'Oninon' },
+    });
+  } catch {
+    return json({ error: 'That link could not be reached. Check the link and try again.' }, 502);
+  }
+  if (!response.ok) {
+    return json({ error: `The site answered ${response.status}. Check the link and try again.` }, 502);
+  }
+  const type = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (type.startsWith('image/')) {
+    return json({
+      ok: true,
+      title: cleanText(nameFromUrl(parsed).replace(/\.[a-z0-9]{1,8}$/i, ''), 80) || 'Imported picture',
+      imageUrl: parsed.toString(),
+    });
+  }
+  const html = (await response.text()).slice(0, 500000);
+  const imageMeta =
+    html.match(/<meta[^>]+(?:property|name)=["']og:image["'][^>]*content=["']([^"']+)["']/i) ||
+    html.match(/<meta[^>]+content=["']([^"']+)["'][^>]*(?:property|name)=["']og:image["']/i);
+  if (!imageMeta) {
+    return json(
+      { error: 'No preview picture was found on that page. Use a Steam Workshop link, or a direct link to the picture.' },
+      404,
+    );
+  }
+  let imageUrl;
+  try {
+    imageUrl = new URL(decodeEntities(imageMeta[1]), parsed).toString();
+  } catch {
+    return json({ error: 'The preview picture link is not valid.' }, 400);
+  }
+  if (!/^https?:\/\//.test(imageUrl)) {
+    return json({ error: 'The preview picture link is not valid.' }, 400);
+  }
+  const titleMeta =
+    html.match(/<meta[^>]+(?:property|name)=["']og:title["'][^>]*content=["']([^"']+)["']/i) ||
+    html.match(/<title[^>]*>([^<]+)<\/title>/i);
+  const title = titleMeta ? cleanText(decodeEntities(titleMeta[1]), 80) : '';
+  return json({ ok: true, title: title || 'Wallpaper Engine import', imageUrl });
+}
 
 const SEED_ITEMS = [
   {
@@ -236,6 +628,11 @@ async function ensureSchema(env) {
       )`,
     )
     .run();
+  try {
+    await db.prepare('ALTER TABLE community ADD COLUMN featured INTEGER NOT NULL DEFAULT 0').run();
+  } catch {
+    // The column already exists.
+  }
   await db
     .prepare(
       `CREATE TABLE IF NOT EXISTS error_reports (
@@ -248,6 +645,31 @@ async function ensureSchema(env) {
         logs_json TEXT NOT NULL DEFAULT '[]',
         user_sub TEXT,
         created_at INTEGER NOT NULL
+      )`,
+    )
+    .run();
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS accounts (
+        sub TEXT PRIMARY KEY,
+        name TEXT NOT NULL DEFAULT '',
+        email TEXT NOT NULL DEFAULT '',
+        picture TEXT,
+        first_seen INTEGER NOT NULL,
+        last_seen INTEGER NOT NULL,
+        sign_ins INTEGER NOT NULL DEFAULT 0,
+        country TEXT NOT NULL DEFAULT '',
+        city TEXT NOT NULL DEFAULT '',
+        region TEXT NOT NULL DEFAULT '',
+        timezone TEXT NOT NULL DEFAULT '',
+        ip TEXT NOT NULL DEFAULT '',
+        browser TEXT NOT NULL DEFAULT '',
+        os TEXT NOT NULL DEFAULT '',
+        device TEXT NOT NULL DEFAULT '',
+        user_agent TEXT NOT NULL DEFAULT '',
+        banned INTEGER NOT NULL DEFAULT 0,
+        banned_at INTEGER,
+        banned_by TEXT
       )`,
     )
     .run();
@@ -312,6 +734,7 @@ function rowToItem(row) {
     author: row.author_name || 'Oninon user',
     authorPicture: row.author_picture || null,
     likes: Number(row.likes) || 0,
+    featured: Number(row.featured) === 1,
     createdAt: Number(row.created_at) || 0,
     scene: {
       ...scene,
@@ -352,6 +775,12 @@ async function handleApi(request, env, auth) {
   if (path === '/api/health') {
     return json({ ok: true, db: Boolean(env.DB), auth: Boolean(auth) });
   }
+  if (path === '/api/import-image' && request.method === 'GET') {
+    return importImage(url.searchParams.get('url') || '');
+  }
+  if (path === '/api/wallpaper-engine' && request.method === 'GET') {
+    return resolveWallpaperEngine(url.searchParams.get('url') || '');
+  }
   if (!env.DB) {
     return json({ error: 'The community server is not ready yet. Try again in a minute.' }, 503);
   }
@@ -359,9 +788,10 @@ async function handleApi(request, env, auth) {
   try {
     if (path === '/api/community' && request.method === 'GET') {
       await ensureSchema(env);
+      const featuredOnly = url.searchParams.get('featured') === '1';
       const result = await env.DB.prepare(
-        `SELECT id, author_name, author_picture, name, tagline, category, scene_json, likes, created_at
-         FROM community ORDER BY created_at DESC LIMIT 60`,
+        `SELECT id, author_name, author_picture, name, tagline, category, scene_json, likes, created_at, featured
+         FROM community ${featuredOnly ? 'WHERE featured = 1 ' : ''}ORDER BY created_at DESC LIMIT ${featuredOnly ? 12 : 60}`,
       ).all();
       const items = (result.results || []).map(rowToItem).filter(Boolean);
       return json({ items });
@@ -372,6 +802,9 @@ async function handleApi(request, env, auth) {
       const user = await getAnyUser(request, env, auth);
       if (!user) return json({ error: 'Sign in to share a scene.' }, 401);
       await ensureSchema(env);
+      if (await isAccountBanned(env, user.sub)) {
+        return json({ error: 'Your account is banned. You cannot share wallpapers.' }, 403);
+      }
       const body = await readJson(request, 32000);
       const scene = cleanScene(body && body.scene);
       if (!scene) return json({ error: 'The scene data is missing or invalid.' }, 400);
@@ -384,15 +817,19 @@ async function handleApi(request, env, auth) {
       const sceneJson = JSON.stringify(scene);
       if (sceneJson.length > 20000) return json({ error: 'That scene is too large to share.' }, 413);
 
-      const hourAgo = Date.now() - 3600_000;
-      const recent = await env.DB.prepare(
-        'SELECT COUNT(*) AS n FROM community WHERE owner = ? AND created_at > ?',
-      )
-        .bind(user.sub, hourAgo)
-        .first();
-      if (recent && Number(recent.n) >= 10) {
-        return json({ error: 'You shared 10 scenes in the last hour. Try again later.' }, 429);
+      const admin = isAdmin(user);
+      if (!admin) {
+        const hourAgo = Date.now() - 3600_000;
+        const recent = await env.DB.prepare(
+          'SELECT COUNT(*) AS n FROM community WHERE owner = ? AND created_at > ?',
+        )
+          .bind(user.sub, hourAgo)
+          .first();
+        if (recent && Number(recent.n) >= 10) {
+          return json({ error: 'You shared 10 scenes in the last hour. Try again later.' }, 429);
+        }
       }
+      const featured = admin && body.featured === true ? 1 : 0;
       await env.DB.prepare('DELETE FROM community WHERE owner != ? AND id IN (SELECT id FROM community ORDER BY created_at DESC LIMIT -1 OFFSET 500)')
         .bind('system')
         .run()
@@ -405,10 +842,21 @@ async function handleApi(request, env, auth) {
       const createdAt = Date.now();
       await env.DB.prepare(
         `INSERT INTO community
-         (id, owner, author_name, author_picture, name, tagline, category, scene_json, likes, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+         (id, owner, author_name, author_picture, name, tagline, category, scene_json, likes, created_at, featured)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
       )
-        .bind(id, user.sub, authorName, picture, scene.name, scene.tagline || '', scene.category, sceneJson, createdAt)
+        .bind(
+          id,
+          user.sub,
+          authorName,
+          picture,
+          scene.name,
+          scene.tagline || '',
+          scene.category,
+          sceneJson,
+          createdAt,
+          featured,
+        )
         .run();
       return json(
         {
@@ -420,6 +868,7 @@ async function handleApi(request, env, auth) {
             author: authorName,
             authorPicture: picture,
             likes: 0,
+            featured: featured === 1,
             createdAt,
             scene: { ...scene, id: `community-${id}` },
           },
@@ -474,6 +923,39 @@ async function handleApi(request, env, auth) {
         )
         .run();
       return json({ ok: true, id }, 201);
+    }
+
+    if (path === '/api/admin/accounts' && request.method === 'GET') {
+      const gate = await requireAdmin(request, env, auth);
+      if (gate.response) return gate.response;
+      await ensureSchema(env);
+      const result = await env.DB.prepare(
+        `SELECT sub, name, email, picture, first_seen, last_seen, sign_ins, country, city, region, timezone, ip, browser, os, device, user_agent, banned, banned_at, banned_by
+         FROM accounts ORDER BY last_seen DESC LIMIT 200`,
+      ).all();
+      const accounts = (result.results || []).map(rowToAccount);
+      return json({ accounts, total: accounts.length });
+    }
+
+    if (path === '/api/admin/accounts/ban' && request.method === 'POST') {
+      if (!isTrustedWrite(request, env)) return json({ error: 'This request is not allowed.' }, 403);
+      const gate = await requireAdmin(request, env, auth);
+      if (gate.response) return gate.response;
+      await ensureSchema(env);
+      const body = await readJson(request, 2000);
+      const sub = cleanText(body && body.sub, 200);
+      const banned = Boolean(body && body.banned);
+      if (!sub) return json({ error: 'Missing account id.' }, 400);
+      if (sub === gate.user.sub) return json({ error: 'You cannot ban your own account.' }, 400);
+      const target = await env.DB.prepare('SELECT email FROM accounts WHERE sub = ?').bind(sub).first();
+      if (!target) return json({ error: 'That account was not found.' }, 404);
+      if (isAdmin({ sub, email: target.email })) {
+        return json({ error: 'Admin accounts cannot be banned.' }, 400);
+      }
+      await env.DB.prepare('UPDATE accounts SET banned = ?, banned_at = ?, banned_by = ? WHERE sub = ?')
+        .bind(banned ? 1 : 0, banned ? Date.now() : null, banned ? gate.user.sub : null, sub)
+        .run();
+      return json({ ok: true, sub, banned });
     }
 
     return json({ error: 'Not found.' }, 404);
@@ -782,6 +1264,8 @@ async function finishOAuth(request, env, provider) {
     return failed('provider_failed');
   }
   if (!user) return failed('provider_failed');
+  if (await isAccountBanned(env, user.sub)) return failed('banned');
+  await touchAccount(env, user, request, true);
   const session = await sessionCookie(env, user);
   return withCookies(safeReturnTo(saved.r), [clearOauth, session]);
 }
@@ -821,6 +1305,7 @@ function signInPage(env, returnTo, error) {
   const freebuffUrl = `/auth/freebuff/signin?returnTo=${query}`;
   const googleUrl = `/auth/google/start?returnTo=${query}`;
   const githubUrl = `/auth/github/start?returnTo=${query}`;
+  const siteLinks = `<div class="links"><a href="${GITHUB_URL}" target="_blank" rel="noreferrer">GitHub page</a><span aria-hidden="true">·</span><a href="${TIKTOK_URL}" target="_blank" rel="noreferrer">TikTok page</a></div>`;
   const googleReady = providerReady(env, 'google');
   const githubReady = providerReady(env, 'github');
   const errors = {
@@ -830,6 +1315,7 @@ function signInPage(env, returnTo, error) {
     github_setup:
       'GitHub sign-in is not set up on this server yet. Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in Sites → Secrets (callback path /auth/github/callback), or use Continue with Freebuff for now.',
     provider_failed: 'Sign-in did not finish. Please try again.',
+    banned: 'This account is banned. It cannot sign in or share wallpapers.',
     cancelled: 'Sign-in was cancelled.',
     state: 'The sign-in page expired. Please try again.',
   };
@@ -867,7 +1353,10 @@ h1{margin:0 0 8px;font-family:Georgia,"Times New Roman",serif;font-size:32px;fon
 .alert{margin:0 0 16px;padding:10px 12px;border:1px solid rgba(255,255,255,.18);border-radius:10px;background:rgba(255,255,255,.06);color:#e4e4e7;font-size:12.5px;line-height:1.5}
 .note{margin:18px 0 0;color:#71717a;font-size:11.5px;line-height:1.55}
 .note.setup{margin:2px 0 0;padding:9px 11px;border:1px solid rgba(255,255,255,.12);border-radius:10px;color:#a1a1aa;font-size:11.5px}
-.back{display:inline-block;margin-top:18px;color:#a1a1aa;font-size:12.5px;text-decoration:none}
+.links{display:flex;justify-content:center;gap:8px;margin:16px 0 0;color:#71717a;font-size:12px}
+.links a{color:#a1a1aa;text-decoration:none}
+.links a:hover{color:#f4f4f5}
+.back{display:inline-block;margin-top:14px;color:#a1a1aa;font-size:12.5px;text-decoration:none}
 .back:hover{color:#f4f4f5}
 </style>
 </head>
@@ -877,11 +1366,12 @@ h1{margin:0 0 8px;font-family:Georgia,"Times New Roman",serif;font-size:32px;fon
   <h1>Sign in</h1>
   <p class="sub">Sign in to Oninon to share scenes in the Community.</p>
   ${alert}
-  <a class="provider primary" href="${freebuffUrl}">Continue with Freebuff</a>
+  <a class="provider primary" href="${githubUrl}">${githubMark}Continue with GitHub</a>
   <a class="provider secondary" href="${googleUrl}">${googleMark}Continue with Google</a>
-  <a class="provider secondary" href="${githubUrl}">${githubMark}Continue with GitHub</a>
+  <a class="provider secondary" href="${freebuffUrl}">Continue with Freebuff</a>
   ${setupNote}
-  <p class="note">Freebuff signs you in with Google, GitHub or Apple on their own secure page. Oninon never sees your password.</p>
+  <p class="note">GitHub opens its own secure sign-in page. Oninon never sees your password.</p>
+  ${siteLinks}
   <a class="back" href="/#settings">← Back to Oninon</a>
 </main>
 </body>
@@ -959,6 +1449,10 @@ async function finishDesktopAuth(request, env, auth) {
       headers: { location: '/signin?error=provider_failed', 'cache-control': 'no-store', 'set-cookie': clear },
     });
   }
+  if (await isAccountBanned(env, user.sub)) {
+    return withCookies('/signin?error=banned', [clear], 303);
+  }
+  await touchAccount(env, user, request, true);
   const payload = b64urlFromText(
     JSON.stringify({
       sub: user.sub,
@@ -992,7 +1486,12 @@ async function handleRequest(request, env, auth) {
   }
   if (path === '/auth/session' && request.method === 'GET') {
     const user = await getAnyUser(request, env, auth);
-    return new Response(JSON.stringify({ user }), {
+    let banned = false;
+    if (user) {
+      banned = await isAccountBanned(env, user.sub);
+      if (!banned) await touchAccount(env, user, request, false);
+    }
+    return new Response(JSON.stringify(banned ? { user: null, banned: true } : { user }), {
       headers: {
         'content-type': 'application/json; charset=utf-8',
         'cache-control': 'private, no-store',

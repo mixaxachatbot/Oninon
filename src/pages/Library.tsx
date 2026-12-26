@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent, type DragEvent } from 'react';
-import { CloudUpload, Images, Layers, LoaderCircle, Plus, UploadCloud } from 'lucide-react';
+import { CloudUpload, Images, Layers, Link2, LoaderCircle, MonitorPlay, Plus, UploadCloud } from 'lucide-react';
 import type { Asset, Scene } from '../types';
 import { AssetCard, SceneLibraryCard } from '../components/LibraryCards';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -39,13 +39,28 @@ export function LibraryPage({
   onDownloadScene,
   onDownloadAsset,
 }: LibraryPageProps) {
-  const { assets, scenes, assetUrls, addFiles, deleteScene, deleteAsset } = useLibrary();
+  const {
+    assets,
+    scenes,
+    assetUrls,
+    addFiles,
+    addAssetFromUrl,
+    importFromWallpaperEngine,
+    deleteScene,
+    deleteAsset,
+  } = useLibrary();
   const pushToast = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragActive, setDragActive] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [tab, setTab] = useState<'library' | 'wallpaper-engine'>('library');
+  const [urlInput, setUrlInput] = useState('');
+  const [importingUrl, setImportingUrl] = useState(false);
+  const [weUrl, setWeUrl] = useState('');
+  const [importingWe, setImportingWe] = useState(false);
+  const weAssets = assets.filter((asset) => asset.source === 'wallpaper-engine');
 
   const openPicker = () => {
     if (!uploading) inputRef.current?.click();
@@ -116,6 +131,44 @@ export function LibraryPage({
     if (uploading) return;
     const files = event.dataTransfer?.files ? Array.from(event.dataTransfer.files) : [];
     void handleFiles(files);
+  };
+
+  const handleUrlImport = async () => {
+    const value = urlInput.trim();
+    if (!value || importingUrl) return;
+    setImportingUrl(true);
+    try {
+      const asset = await addAssetFromUrl(value);
+      setUrlInput('');
+      pushToast({
+        kind: 'success',
+        title: 'Picture imported',
+        detail: `"${asset.name}" is ready in Uploaded images.`,
+      });
+    } catch (error) {
+      pushToast({ kind: 'error', title: 'Import failed', detail: errorText(error) });
+    } finally {
+      setImportingUrl(false);
+    }
+  };
+
+  const handleWeImport = async () => {
+    const value = weUrl.trim();
+    if (!value || importingWe) return;
+    setImportingWe(true);
+    try {
+      const asset = await importFromWallpaperEngine(value);
+      setWeUrl('');
+      pushToast({
+        kind: 'success',
+        title: 'Wallpaper Engine import done',
+        detail: `"${asset.name}" is ready in the Wallpaper Engine tab.`,
+      });
+    } catch (error) {
+      pushToast({ kind: 'error', title: 'Wallpaper Engine import failed', detail: errorText(error) });
+    } finally {
+      setImportingWe(false);
+    }
   };
 
   const confirmDelete = async () => {
@@ -195,6 +248,33 @@ export function LibraryPage({
         </div>
       </header>
 
+      <div className="lib-tabs" role="tablist" aria-label="Library views">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'library'}
+          className={`lib-tab${tab === 'library' ? ' is-active' : ''}`}
+          onClick={() => setTab('library')}
+        >
+          <Images size={15} aria-hidden="true" />
+          My wallpapers
+          <span className="count-pill">{assets.length + scenes.length}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'wallpaper-engine'}
+          className={`lib-tab${tab === 'wallpaper-engine' ? ' is-active' : ''}`}
+          onClick={() => setTab('wallpaper-engine')}
+        >
+          <MonitorPlay size={15} aria-hidden="true" />
+          From Wallpaper Engine
+          <span className="count-pill">{weAssets.length}</span>
+        </button>
+      </div>
+
+      {tab === 'library' ? (
+        <>
       <div
         className={`dropzone${dragActive ? ' is-drag' : ''}${uploading ? ' is-busy' : ''}`}
         onDragEnter={onDragEnter}
@@ -241,6 +321,44 @@ export function LibraryPage({
           aria-hidden="true"
         />
       </div>
+
+      <form
+        className="url-import"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void handleUrlImport();
+        }}
+      >
+        <span className="url-import-icon" aria-hidden="true">
+          <Link2 size={18} />
+        </span>
+        <div className="url-import-copy">
+          <label htmlFor="library-url">Import from a URL</label>
+          <span>Paste a public link to a PNG, JPG, WebP, AVIF, BMP or GIF picture.</span>
+        </div>
+        <input
+          id="library-url"
+          type="url"
+          inputMode="url"
+          placeholder="https://example.com/wallpaper.png"
+          value={urlInput}
+          onChange={(event) => setUrlInput(event.target.value)}
+          disabled={importingUrl}
+          spellCheck={false}
+        />
+        <button
+          type="submit"
+          className="btn btn-secondary"
+          disabled={importingUrl || !urlInput.trim()}
+        >
+          {importingUrl ? (
+            <LoaderCircle size={15} className="spin" aria-hidden="true" />
+          ) : (
+            <Link2 size={15} aria-hidden="true" />
+          )}
+          {importingUrl ? 'Importing…' : 'Import'}
+        </button>
+      </form>
 
       <section className="lib-section" aria-labelledby="saved-scenes-heading">
         <div className="section-heading">
@@ -309,6 +427,85 @@ export function LibraryPage({
           </div>
         )}
       </section>
+        </>
+      ) : (
+        <section className="we-panel" aria-labelledby="we-heading">
+          <div className="we-intro">
+            <span className="eyebrow">
+              <MonitorPlay size={13} aria-hidden="true" />
+              WALLPAPER ENGINE
+            </span>
+            <h2 id="we-heading">Imported from Wallpaper Engine</h2>
+            <p>
+              Paste a Wallpaper Engine Workshop link, or a direct link to a wallpaper picture.
+              Oninon imports the picture as a still image that you can set, download or tune in
+              the Studio. Steam <code>.pkg</code> and scene files cannot be converted.
+            </p>
+            <form
+              className="url-import"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void handleWeImport();
+              }}
+            >
+              <div className="url-import-copy">
+                <label htmlFor="we-url">Workshop link or picture link</label>
+                <span>For example https://steamcommunity.com/sharedfiles/filedetails/?id=…</span>
+              </div>
+              <input
+                id="we-url"
+                type="url"
+                inputMode="url"
+                placeholder="https://steamcommunity.com/sharedfiles/filedetails/?id=…"
+                value={weUrl}
+                onChange={(event) => setWeUrl(event.target.value)}
+                disabled={importingWe}
+                spellCheck={false}
+              />
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={importingWe || !weUrl.trim()}
+              >
+                {importingWe ? (
+                  <LoaderCircle size={15} className="spin" aria-hidden="true" />
+                ) : (
+                  <MonitorPlay size={15} aria-hidden="true" />
+                )}
+                {importingWe ? 'Importing…' : 'Import'}
+              </button>
+            </form>
+          </div>
+
+          <div className="section-heading">
+            <h2>Wallpaper Engine imports</h2>
+            <span className="count-pill">{weAssets.length}</span>
+          </div>
+          {weAssets.length > 0 ? (
+            <div className="library-grid">
+              {weAssets.map((asset) => (
+                <AssetCard
+                  key={asset.id}
+                  asset={asset}
+                  applying={applyingKey === `asset:${asset.id}`}
+                  downloading={downloadingKey === `download:asset:${asset.id}`}
+                  onUse={onUseAsset}
+                  onApply={onApplyAsset}
+                  onDownload={onDownloadAsset}
+                  onDelete={(entry) => setDeleteTarget({ kind: 'asset', asset: entry })}
+                />
+              ))}
+            </div>
+          ) : (
+            <div className="empty-inline">
+              <span className="empty-inline-icon" aria-hidden="true">
+                <MonitorPlay size={18} />
+              </span>
+              <p>No Wallpaper Engine imports yet. Paste a Workshop link above to import one.</p>
+            </div>
+          )}
+        </section>
+      )}
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

@@ -167,7 +167,7 @@ const TOPICS: Topic[] = [
     title: 'Sign in with Google or GitHub',
     steps: [
       'Open Settings → Account and press "Sign in". In the desktop app this opens the sign-in page in your browser; on the hosted web app it opens in the same tab.',
-      'Choose Continue with Google, Continue with GitHub or Continue with Freebuff on the Oninon sign-in page.',
+      'Choose Continue with GitHub, Continue with Google or Continue with Freebuff on the Oninon sign-in page.',
       'After you sign in, return to Oninon. The desktop app waits for the browser hand-off and then shows your name in Settings.',
       'If Google or GitHub says it is not set up on this server yet, the site owner must add GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET or GITHUB_CLIENT_ID/GITHUB_CLIENT_SECRET in Sites → Secrets with the /auth/google/callback or /auth/github/callback address. Continue with Freebuff works without them.',
       'The GitHub Pages copy stays read-only; use the hosted web app or the desktop app to sign in.',

@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ImagePlus, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
 import { PRESETS } from '../data/presets';
-import { CATEGORIES, type Scene } from '../types';
+import { CATEGORIES, type CommunityItem, type Scene } from '../types';
+import { fetchFeaturedCommunity } from '../lib/api';
 import { previewKey, readPreviewCache, writePreviewCache } from '../lib/previewCache';
 import { PresetCard } from '../components/PresetCard';
 import { Reveal } from '../components/Reveal';
+import { SceneCanvas } from '../components/SceneCanvas';
 
 interface ExplorePageProps {
   applyingKey: string | null;
@@ -16,6 +18,7 @@ interface ExplorePageProps {
   onApplyPreset: (preset: Scene) => void;
   onDownloadPreset: (preset: Scene) => void;
   onOpenLibrary: () => void;
+  onOpenCommunityScene: (scene: Scene) => void;
 }
 
 type Filter = (typeof CATEGORIES)[number];
@@ -40,7 +43,9 @@ export function ExplorePage({
   onApplyPreset,
   onDownloadPreset,
   onOpenLibrary,
+  onOpenCommunityScene,
 }: ExplorePageProps) {
+  const [featured, setFeatured] = useState<CommunityItem[]>([]);
   const [category, setCategory] = useState<Filter>('All');
   const [kind, setKind] = useState<Kind>('all');
   const [query, setQuery] = useState('');
@@ -50,6 +55,20 @@ export function ExplorePage({
   // cached image on the next launch.
   const [previews, setPreviews] = useState<Record<string, string>>({});
   const previewsRef = useRef<Record<string, string>>({});
+
+  useEffect(() => {
+    let active = true;
+    fetchFeaturedCommunity()
+      .then((items) => {
+        if (active) setFeatured(items);
+      })
+      .catch(() => {
+        // The main page works without featured wallpapers.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -141,6 +160,65 @@ export function ExplorePage({
           </button>
         </div>
       </header>
+
+      {featured.length > 0 ? (
+        <Reveal>
+          <section className="featured-section" aria-label="Wallpapers posted to the main page">
+            <div className="section-heading">
+              <h2>On the main page</h2>
+              <span>{featured.length} posted by Oninon</span>
+            </div>
+            <div className="community-grid">
+              {featured.map((item) => {
+                const animated = item.scene.animated !== false;
+                return (
+                  <article key={item.id} className="community-card">
+                    <div className="community-preview">
+                      <SceneCanvas
+                        scene={item.scene}
+                        playing={animated}
+                        fps={24}
+                        renderWidth={640}
+                        aspect={16 / 9}
+                        ariaLabel={`${item.name} preview`}
+                      />
+                      <span className={`card-badge${animated ? '' : ' card-badge-still'}`}>
+                        {animated ? <span className="badge-dot" aria-hidden="true" /> : null}
+                        {animated ? 'ANIMATED' : 'STILL'}
+                      </span>
+                    </div>
+                    <div className="community-body">
+                      <div className="community-meta">
+                        <span>MAIN PAGE</span>
+                        <span>{item.category}</span>
+                      </div>
+                      <h3>{item.name}</h3>
+                      <p className="community-tagline">{item.tagline || 'Posted by Oninon.'}</p>
+                      <div className="community-actions">
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => onApplyPreset(item.scene)}
+                          disabled={applyingKey === `preset:${item.scene.id}`}
+                        >
+                          Use wallpaper
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => onOpenCommunityScene(item.scene)}
+                        >
+                          Open in Studio
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </section>
+        </Reveal>
+      ) : null}
 
       <Reveal>
         <div className="explore-toolbar">

@@ -122,6 +122,8 @@ export interface Asset {
   height: number;
   createdAt: number;
   dataUrl: string;
+  /** Where the picture came from when it was imported instead of uploaded. */
+  source?: 'wallpaper-engine';
 }
 
 export type ThemeMode = 'dark' | 'light' | 'system';
@@ -153,6 +155,8 @@ export interface CommunityItem {
   author: string;
   authorPicture: string | null;
   likes: number;
+  /** True when an admin posted this wallpaper to the main page. */
+  featured?: boolean;
   createdAt: number;
   scene: Scene;
 }
