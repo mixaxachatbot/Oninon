@@ -24,6 +24,11 @@ import {
 import type { AccentId, AppInfo, Quality, Settings, ThemeMode, ThemeTint } from '../types';
 import { QUALITY_LABELS } from '../lib/scene';
 import {
+  hasCustomStartupSound,
+  resetStartupSound,
+  saveCustomStartupSound,
+} from '../lib/startupSound';
+import {
   apiOrigin,
   authAvailable,
   fetchAdminAccounts,
@@ -268,6 +273,26 @@ export function SettingsPage({ info, onShowIntro, onOpenErrors }: SettingsPagePr
     }
   };
 
+  const [soundError, setSoundError] = useState('');
+  const [soundCustom, setSoundCustom] = useState(hasCustomStartupSound());
+
+  const pickStartupSound = async (file: File | undefined) => {
+    if (!file) return;
+    setSoundError('');
+    const error = await saveCustomStartupSound(file);
+    if (error) {
+      setSoundError(error);
+      return;
+    }
+    setSoundCustom(true);
+  };
+
+  const useDefaultStartupSound = () => {
+    resetStartupSound();
+    setSoundCustom(false);
+    setSoundError('');
+  };
+
   const toggleMusic = () => {
     const next = !settings.musicEnabled;
     if (next) unlockMusic();
@@ -384,6 +409,66 @@ export function SettingsPage({ info, onShowIntro, onOpenErrors }: SettingsPagePr
             >
               <span className="switch-thumb" />
             </button>
+          </div>
+        </section>
+
+        <section className="settings-card" aria-labelledby="startup-sound-heading">
+          <div className="settings-card-head">
+            <span className="settings-icon" aria-hidden="true">
+              <Volume2 size={18} />
+            </span>
+            <div>
+              <h2 id="startup-sound-heading">Start-up sound</h2>
+              <p>Play a sound when Oninon opens. Pick your own sound file or use the Vista sound.</p>
+            </div>
+          </div>
+
+          <div className="toggle-row">
+            <div className="toggle-copy">
+              <strong>Play start-up sound</strong>
+              <span>Plays once each time the app opens.</span>
+            </div>
+            <button
+              type="button"
+              className={`switch${settings.startupSound ? ' is-on' : ''}`}
+              role="switch"
+              aria-checked={settings.startupSound}
+              aria-label="Play start-up sound"
+              onClick={() => void updateSettings({ startupSound: !settings.startupSound })}
+            >
+              <span className="switch-thumb" />
+            </button>
+          </div>
+
+          <div className="settings-field">
+            <span className="select-label">Sound file</span>
+            <span className="settings-subvalue">
+              {soundCustom ? 'Your own sound' : 'Windows Vista start-up sound'}
+            </span>
+            <div className="settings-actions">
+              <label className="btn btn-secondary">
+                Choose sound file
+                <input
+                  type="file"
+                  accept="audio/*"
+                  hidden
+                  onChange={(event) => {
+                    void pickStartupSound(event.target.files?.[0]);
+                    event.target.value = '';
+                  }}
+                />
+              </label>
+              {soundCustom ? (
+                <button type="button" className="btn btn-secondary" onClick={useDefaultStartupSound}>
+                  Use Vista sound
+                </button>
+              ) : null}
+            </div>
+            {soundError ? (
+              <p className="settings-note" role="alert">
+                {soundError}
+              </p>
+            ) : null}
           </div>
         </section>
 

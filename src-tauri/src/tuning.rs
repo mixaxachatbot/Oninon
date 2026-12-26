@@ -127,6 +127,7 @@ fn run_addon_inner(id: &str, enable: bool) -> Result<String, String> {
 #[cfg(windows)]
 const ADVANCED_KEY: &str = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced";
 #[cfg(windows)]
+const SEARCH_KEY: &str = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Search";
 const PERSONALIZE_KEY: &str = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
 
 #[cfg(windows)]
@@ -206,6 +207,26 @@ fn run_addon_inner(id: &str, enable: bool) -> Result<String, String> {
                 "File extensions are shown in File Explorer."
             } else {
                 "File extensions are hidden in File Explorer."
+            }
+            .to_string())
+        }
+        "win-taskbar-left" => {
+            reg_set(ADVANCED_KEY, "TaskbarAl", if enable { "0" } else { "1" })?;
+            restart_explorer();
+            Ok(if enable {
+                "Taskbar icons are on the left. Explorer restarted."
+            } else {
+                "Taskbar icons are centered again. Explorer restarted."
+            }
+            .to_string())
+        }
+        "win-search-hide" => {
+            reg_set(SEARCH_KEY, "SearchboxTaskbarMode", if enable { "1" } else { "2" })?;
+            restart_explorer();
+            Ok(if enable {
+                "The taskbar search box is now an icon. Explorer restarted."
+            } else {
+                "The taskbar search box is back. Explorer restarted."
             }
             .to_string())
         }

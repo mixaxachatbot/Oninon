@@ -4163,7 +4163,30 @@ body.live-mode {
 
 .page-swap {
   min-height: 100%;
-  animation: page-in 0.34s cubic-bezier(0.2, 0.75, 0.2, 1);
+  animation: page-in 0.5s cubic-bezier(0.22, 0.8, 0.24, 1) both;
+  will-change: transform, opacity;
+}
+
+.app-shell {
+  animation: app-start 0.7s cubic-bezier(0.22, 0.8, 0.24, 1) both;
+}
+
+@keyframes app-start {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.995);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell,
+  .page-swap {
+    animation: none;
+  }
 }
 
 @keyframes page-in {
@@ -4673,6 +4696,59 @@ html.oled-mode #root::after {
 }
 
 /* Add-ons page */
+.addon-rgb {
+  display: grid;
+  gap: 14px;
+  margin: 0 0 22px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.addon-rgb-head h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 4px;
+  font-size: 17px;
+}
+
+.addon-rgb-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.addon-rgb-input {
+  width: 56px;
+  height: 40px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.addon-rgb-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.addon-rgb-swatches {
+  display: flex;
+  gap: 8px;
+}
+
+.addon-rgb-swatch {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  cursor: pointer;
+}
+
 .addon-hint {
   display: flex;
   gap: 12px;
@@ -5847,4 +5923,72 @@ html.oled-mode #root::after {
     right: 12px;
     margin-top: 0;
   }
+}
+
+/* Liquid glass + Aero-style gloss (v1.3.5). Panels are frosted, with a soft top sheen. */
+:root {
+  --glass-fill: rgba(255, 255, 255, 0.07);
+  --glass-fill-strong: rgba(255, 255, 255, 0.12);
+  --glass-edge: rgba(255, 255, 255, 0.22);
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.04) 46%, rgba(255, 255, 255, 0) 100%);
+  --glass-blur: blur(22px) saturate(160%);
+}
+[data-theme='light'] {
+  --glass-fill: rgba(255, 255, 255, 0.55);
+  --glass-fill-strong: rgba(255, 255, 255, 0.72);
+  --glass-edge: rgba(255, 255, 255, 0.9);
+  --glass-sheen: linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(255, 255, 255, 0.25) 50%, rgba(255, 255, 255, 0.05) 100%);
+}
+
+.app-shell {
+  background:
+    radial-gradient(1200px 700px at 12% -10%, rgba(120, 200, 255, 0.28), transparent 60%),
+    radial-gradient(900px 600px at 100% 110%, rgba(140, 255, 210, 0.22), transparent 60%),
+    var(--bg);
+}
+
+.sidebar {
+  background: var(--glass-fill);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border-right: 1px solid var(--glass-edge);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.08), 0 0 40px -10px rgba(0, 0, 0, 0.35);
+}
+
+.settings-card,
+.admin-card,
+.panel,
+.card,
+.toast {
+  background: var(--glass-fill);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), var(--shadow-card);
+  position: relative;
+  overflow: hidden;
+}
+
+.settings-card::before,
+.admin-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 46%;
+  background: var(--glass-sheen);
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+.btn,
+.btn-secondary {
+  background: var(--glass-fill-strong);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-edge);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+.switch {
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }

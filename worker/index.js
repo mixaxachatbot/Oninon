@@ -1260,7 +1260,9 @@ async function finishOAuth(request, env, provider) {
         picture: profile.avatar_url || '',
       });
     }
-  } catch {
+  } catch (error) {
+    // Log the real reason (for example a wrong secret or redirect address) for the site logs.
+    console.error(`${provider} sign-in failed:`, error && error.message ? error.message : error);
     return failed('provider_failed');
   }
   if (!user) return failed('provider_failed');

@@ -38,6 +38,7 @@ export function platformName(platform: string): string {
 
 const WIN_ADVANCED = 'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced';
 const WIN_PERSONALIZE = 'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize';
+const WIN_SEARCH = 'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Search';
 const WIN_METRICS = 'HKEY_CURRENT_USER\\Control Panel\\Desktop\\WindowMetrics';
 
 function regFile(body: string): string {
@@ -123,6 +124,32 @@ export const ADDONS: AddonDef[] = [
     offLabel: 'Hide',
     scriptName: 'oninon-show-file-extensions-windows.reg',
     script: (enable) => regFile(`[${WIN_ADVANCED}]\n"HideFileExt"=${dword(!enable)}`),
+  },
+  {
+    id: 'win-taskbar-left',
+    title: 'Taskbar icons on the left',
+    blurb: 'Moves the Windows 11 taskbar icons to the left edge, like a classic Windows layout.',
+    detail: 'Turn it off to center the icons again, the Windows 11 default.',
+    platform: 'win32',
+    group: 'Taskbar & Dock',
+    onLabel: 'Turn on',
+    offLabel: 'Turn off',
+    note: 'Needs Windows 11. Explorer restarts when the desktop app applies it.',
+    scriptName: 'oninon-taskbar-left-windows.reg',
+    script: (enable) => regFile(`[${WIN_ADVANCED}]\n"TaskbarAl"=${dword(!enable)}`),
+  },
+  {
+    id: 'win-search-hide',
+    title: 'Hide the search box',
+    blurb: 'Hides the wide search box on the taskbar and keeps the search icon only.',
+    detail: 'Frees taskbar space for your apps. Press the Windows key and type to search as usual.',
+    platform: 'win32',
+    group: 'Taskbar & Dock',
+    onLabel: 'Turn on',
+    offLabel: 'Turn off',
+    note: 'Explorer restarts when the desktop app applies it.',
+    scriptName: 'oninon-hide-search-box-windows.reg',
+    script: (enable) => regFile(`[${WIN_SEARCH}]\n"SearchboxTaskbarMode"=dword:${enable ? '00000001' : '00000002'}`),
   },
   {
     id: 'win-animations',
@@ -289,6 +316,21 @@ export const ADDONS: AddonDef[] = [
       ]),
   },
 ];
+
+/**
+ * Windows accent colour (taskbar, Start and window borders).
+ * `hex` is #rrggbb. Windows stores the DWM colour as ABGR with full alpha.
+ */
+export function accentColorRegFile(hex: string): string {
+  const clean = hex.replace('#', '').toLowerCase();
+  const r = clean.slice(0, 2);
+  const g = clean.slice(2, 4);
+  const b = clean.slice(4, 6);
+  const abgr = `ff${b}${g}${r}`;
+  return regFile(
+    `[HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\DWM]\n"ColorPrevalence"=dword:00000001\n"AccentColor"=dword:${abgr}\n"ColorizationColor"=dword:c4${abgr.slice(2)}\n\n[${WIN_PERSONALIZE}]\n"ColorPrevalence"=dword:00000001`,
+  );
+}
 
 export function addonsForPlatform(platform: string): AddonDef[] {
   return ADDONS.filter((addon) => addon.platform === platform);

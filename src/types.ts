@@ -145,6 +145,8 @@ export interface Settings {
   accent: AccentId;
   tint: ThemeTint;
   motion: MotionPref;
+  /** Play the start-up sound when the app opens. On by default. */
+  startupSound: boolean;
 }
 
 export interface CommunityItem {

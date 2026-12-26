@@ -110,7 +110,12 @@ jobs:
             Pop-Location
           }
           if (-not (Test-Path $archive)) { throw 'The .rar file was not created.' }
-          Get-Item $archive | Select-Object Name, Length
+          # The .bat installer: a separate file from build/install-oninon.bat. It unpacks the
+          # .rar with tar.exe and starts oninon.exe. It sits next to the .rar in the release.
+          $bat = Join-Path $PWD "release\oninon-$version-win-x64.bat"
+          Copy-Item 'build\install-oninon.bat' $bat -Force
+          if (-not (Test-Path $bat)) { throw 'The .bat file was not copied.' }
+          Get-Item $archive, $bat | Select-Object Name, Length
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -119,6 +124,7 @@ jobs:
           path: |
             release/*.exe
             release/*.rar
+            release/*.bat
             release/*.AppImage
             release/*.deb
           if-no-files-found: error

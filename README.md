@@ -23,7 +23,7 @@ Installers are built by GitHub Actions on real Windows, macOS and Linux runners 
 - **Rust test builds** have `-rust` in the name. They are built with Rust (Tauri) and exist only for macOS and Windows today. The app is called **Oninon Rust** and shows `-rust` in the version at the bottom of the sidebar.
 - **Not Rust (regular Oninon)** files have no `-rust` in the name. They are built with Electron, and also cover Linux and Chromebook.
 
-- **Windows 11:** `oninon-<version>-win-x64.rar` — extract the archive and run `oninon.exe`. Releases also keep the `.exe` setup installer so older installed versions can still update. (Not Rust; Electron.)
+- **Windows 11:** `oninon-<version>-win-x64.bat` — double-click it. It unpacks `oninon-<version>-win-x64.rar` (keep both files in the same folder) and starts `oninon.exe`. Releases also keep the `.exe` setup installer so older installed versions can still update. (Not Rust; Electron.)
 - **macOS:** `oninon-<version>-mac-arm64.dmg` / `.zip` for Apple Silicon, and `oninon-<version>-mac-x64.dmg` / `.zip` for Intel Macs. (Not Rust; Electron.)
 - **Windows 11 (Rust test build):** `oninon-<version>-win-x64-rust-setup.exe` (installer) or `oninon-<version>-win-x64-rust-portable.zip` (extract and run `oninon-rust.exe`).
 - **macOS (Rust test build):** `oninon-<version>-mac-arm64-rust.dmg` / `.zip` for Apple Silicon, and `oninon-<version>-mac-x64-rust.dmg` / `.zip` for Intel Macs.

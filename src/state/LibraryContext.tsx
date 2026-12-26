@@ -47,6 +47,7 @@ const DEFAULT_SETTINGS: Settings = {
   musicEnabled: false,
   musicVolume: 0.4,
   musicTrack: 'calm-pad',
+  startupSound: true,
   ...DEFAULT_THEME,
 };
 const LibraryContext = createContext<LibraryValue | null>(null);
@@ -110,6 +111,7 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           musicEnabled: storedSettings.musicEnabled === true,
           musicVolume,
           musicTrack,
+          startupSound: storedSettings.startupSound !== false,
           ...normalizeTheme(storedSettings),
         });
       } catch (error) {

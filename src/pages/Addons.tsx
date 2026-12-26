@@ -5,6 +5,7 @@ import {
   Info,
   LoaderCircle,
   MonitorSmartphone,
+  Palette,
   Puzzle,
   RotateCcw,
   TriangleAlert,
@@ -14,6 +15,7 @@ import type { AppInfo } from '../types';
 import {
   ADDONS,
   ADDON_PLATFORMS,
+  accentColorRegFile,
   downloadAddonScript,
   platformName,
   type AddonDef,
@@ -55,8 +57,11 @@ function scriptKind(addon: AddonDef): string {
   return 'Download .sh';
 }
 
+const ACCENT_PRESETS = ['#e0457b', '#ff7a1a', '#f5c518', '#2ecc71', '#18c2d8', '#3b82f6', '#8b5cf6', '#ffffff'];
+
 export function AddonsPage({ info }: AddonsPageProps) {
   const pushToast = useToast();
+  const [accentHex, setAccentHex] = useState('#3b82f6');
   const [filter, setFilter] = useState<Filter>('all');
   const [busy, setBusy] = useState<string | null>(null);
   const [applied, setApplied] = useState<Record<string, boolean>>(readApplied);
@@ -77,6 +82,23 @@ export function AddonsPage({ info }: AddonsPageProps) {
     }
     return map;
   }, []);
+
+  const downloadAccent = useCallback(() => {
+    const blob = new Blob([accentColorRegFile(accentHex)], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `oninon-accent-${accentHex.replace('#', '')}-windows.reg`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+    pushToast({
+      kind: 'info',
+      title: 'Colour file saved',
+      detail: 'Double-click the .reg file to set the colour. Sign out or restart Explorer to see it everywhere.',
+    });
+  }, [accentHex, pushToast]);
 
   const handleDownload = useCallback(
     (addon: AddonDef) => {
@@ -172,6 +194,49 @@ export function AddonsPage({ info }: AddonsPageProps) {
           windows.
         </p>
       </div>
+
+      <section className="addon-rgb" aria-labelledby="addon-rgb-title">
+        <div className="addon-rgb-head">
+          <span className="addon-badge addon-badge-win32">Windows</span>
+          <h2 id="addon-rgb-title">
+            <Palette size={16} aria-hidden="true" /> Accent colour picker
+          </h2>
+          <p className="addon-blurb">
+            Pick one colour for the Windows taskbar, Start menu and window borders. Use it with
+            your RGB software, or set it here.
+          </p>
+        </div>
+        <div className="addon-rgb-row">
+          <input
+            type="color"
+            value={accentHex}
+            onChange={(event) => setAccentHex(event.target.value)}
+            aria-label="Accent colour"
+            className="addon-rgb-input"
+          />
+          <span className="addon-rgb-code">{accentHex.toUpperCase()}</span>
+          <div className="addon-rgb-swatches" role="group" aria-label="Colour presets">
+            {ACCENT_PRESETS.map((color) => (
+              <button
+                key={color}
+                type="button"
+                className="addon-rgb-swatch"
+                style={{ background: color }}
+                onClick={() => setAccentHex(color)}
+                aria-label={`Use ${color}`}
+              />
+            ))}
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => downloadAccent()}
+          >
+            <Download size={14} aria-hidden="true" />
+            Download colour .reg
+          </button>
+        </div>
+      </section>
 
       <div className="section-heading addon-toolbar">
         <h2>

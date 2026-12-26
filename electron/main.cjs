@@ -724,7 +724,8 @@ function bootstrap() {
     'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced';
   const WIN_PERSONALIZE =
     'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize';
-  const WIN_METRICS = 'HKCU\\Control Panel\\Desktop\\WindowMetrics';
+const WIN_SEARCH = 'HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Search';
+const WIN_METRICS = 'HKCU\\Control Panel\\Desktop\\WindowMetrics';
 
   function runTool(file, args, timeout = 15000) {
     return new Promise((resolve) => {
@@ -794,6 +795,18 @@ function bootstrap() {
         return enable
           ? 'File extensions are shown in File Explorer.'
           : 'File extensions are hidden in File Explorer.';
+      case 'win-taskbar-left':
+        await regSet(WIN_ADVANCED, 'TaskbarAl', enable ? '0' : '1');
+        await restartExplorer();
+        return enable
+          ? 'Taskbar icons are on the left. Explorer restarted.'
+          : 'Taskbar icons are centered again. Explorer restarted.';
+      case 'win-search-hide':
+        await regSet(WIN_SEARCH, 'SearchboxTaskbarMode', enable ? '1' : '2');
+        await restartExplorer();
+        return enable
+          ? 'The taskbar search box is now an icon. Explorer restarted.'
+          : 'The taskbar search box is back. Explorer restarted.';
       case 'win-animations':
         await regSet(WIN_METRICS, 'MinAnimate', enable ? '0' : '1', 'REG_SZ');
         return enable

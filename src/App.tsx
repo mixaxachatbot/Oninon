@@ -36,6 +36,7 @@ import { Sidebar, type Page } from './components/Sidebar';
 import { Logo } from './components/Logo';
 import { Intro, markIntroSeen, shouldShowIntro } from './components/Intro';
 import { applyMusic } from './lib/music';
+import { playStartupSound } from './lib/startupSound';
 import { applyTheme, watchSystemTheme } from './lib/theme';
 import { ExplorePage } from './pages/Explore';
 
@@ -258,6 +259,12 @@ export function App() {
       );
     }
   }, [page]);
+
+  // Start-up sound: plays once per launch when the setting is on.
+  useEffect(() => {
+    if (!ready) return;
+    playStartupSound(settings.startupSound);
+  }, [ready, settings.startupSound]);
 
   // Background music follows the saved setting. It is off until the user turns it on.
   useEffect(() => {
