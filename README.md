@@ -5,7 +5,7 @@ Oninon is a wallpaper studio for **Windows 11, macOS, Linux and Chromebook**, bu
 The app itself is black and white, so the backgrounds are the only colour on screen. Beyond wallpapers, Oninon includes a built-in **PC Optimizer** (performance mode, clean-up and **Fake OLED** for any monitor) and an **Add-ons** page with tweaks for Windows, Linux and macOS such as a transparent taskbar, an auto-hide Dock and faster window animations.
 
 <!-- current-version:start -->
-**Current version:** `v1.2.4` · [See what is new in v1.2.4](https://github.com/mixaxachatbot/backround-maker/releases/tag/v1.2.4)
+**Current version:** `v1.3.6` · [See what is new in v1.3.6](https://github.com/mixaxachatbot/backround-maker/releases/tag/v1.3.6)
 <!-- current-version:end -->
 
 **Follow Oninon:** [GitHub page](https://github.com/mixaxachatbot/backround-maker) · [TikTok page](https://www.tiktok.com/@oninon_app)
@@ -261,6 +261,9 @@ The release workflow takes the version from `package.json` (next patch number on
 A new release stays a draft on GitHub while the files are still uploading, so installed apps cannot see it. It is published only after every file is attached and the notes switch to the released text. Oninon only updates to a version whose release note is released (the app ignores a newer version that still says *Until I release ... stay tuned* or has no released text yet, and checks again quietly every 60 seconds until it changes). Updates never block the app: the window opens at once, the download and unpack run in the background, and the update installs on **Restart** or when Oninon quits. A hidden login start checks and installs without opening a window. On Windows the update file is the portable archive (`oninon-<version>-win-x64.rar`). Oninon downloads it, extracts it with `tar.exe`, waits for the app to exit, copies the new files into the app folder and starts `oninon.exe` again. Releases up to `v1.1.8` used the `.exe` setup installer (`/S` silent install), so the `.exe` stays in the release as a fallback for those versions.
 
 <!-- changelog:start -->
+- **v1.3.6** (2026-12-26) — **Working**. Get v1.3.6 or auto update in Oninon.
+  - Release 1.3.6 with a separate .bat installer and Google sign-in logging
+  - Fix Windows auto-update with a single setup installer that relaunches the installed app, wait until a release is full...
 - **v1.2.4** (2026-12-26) — **Working**. Get v1.2.4 or auto update in Oninon.
   - Add URL importer, Wallpaper Engine tab, featured wallpapers, admin accounts and GitHub-first sign-in
 - **v1.2.3** (2026-12-21) — **Working**. Get v1.2.3 or auto update in Oninon.
